@@ -235,6 +235,62 @@
       opacity: 0.9;
     }
 
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-install-header {
+      display: none;
+      background: #ffffff;
+      color: var(--brink-500);
+      border: none;
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      align-items: center;
+      gap: 5px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+
+    .btn-install-header.visible {
+      display: inline-flex;
+    }
+
+    .btn-install-header:hover {
+      background: var(--brink-50);
+    }
+
+    .btn-install-login {
+      display: none;
+      width: 100%;
+      margin-top: 12px;
+      background: var(--gray-50);
+      color: var(--brink-500);
+      border: 1.5px solid var(--brink-200);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s ease;
+    }
+
+    .btn-install-login.visible {
+      display: flex;
+    }
+
+    .btn-install-login:hover {
+      background: var(--brink-50);
+    }
+
     .btn-logout {
       background: rgba(255, 255, 255, 0.16);
       color: #ffffff;
@@ -641,6 +697,9 @@
           <button class="btn-primary" type="submit">Iniciar sesión</button>
         </form>
         <div class="login-hint">Acceso exclusivo para personal de despacho y almacén.</div>
+        <button id="btnInstallLogin" class="btn-install-login" type="button" onclick="installPwa()">
+          📲 Instalar aplicación
+        </button>
       </div>
     </main>
 
@@ -655,9 +714,14 @@
               <div class="header-subtitle">Herramientas Brink</div>
             </div>
           </div>
-          <button class="btn-logout" onclick="logout()" title="Cerrar sesión">
-            Salir ↪
-          </button>
+          <div class="header-actions">
+            <button id="btnInstallHeader" class="btn-install-header" type="button" onclick="installPwa()">
+              📲 Instalar
+            </button>
+            <button class="btn-logout" onclick="logout()" title="Cerrar sesión">
+              Salir ↪
+            </button>
+          </div>
         </div>
       </header>
 
@@ -866,6 +930,36 @@
             .join("")}
         </div>
       `;
+    }
+
+    let deferredInstallPrompt = null;
+
+    function toggleInstallButtons(show) {
+      ["btnInstallLogin", "btnInstallHeader"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("visible", show);
+      });
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      toggleInstallButtons(true);
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      toggleInstallButtons(false);
+    });
+
+    async function installPwa() {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === "accepted") {
+        deferredInstallPrompt = null;
+        toggleInstallButtons(false);
+      }
     }
 
     if ("serviceWorker" in navigator) {
