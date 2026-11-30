@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Herramientas Brink — Catálogo de Despacho</title>
+  <style>
+    :root {
+      --brink-50: #ffe9e8;
+      --brink-100: #f96c64;
+      --brink-200: #f14d44;
+      --brink-300: #e73026;
+      --brink-400: #cd2117;
+      --brink-500: #b3221b;
+      --brink-600: #99231d;
+      --gray-50: #f9fafb;
+      --gray-100: #f3f4f6;
+      --gray-200: #e5e7eb;
+      --gray-300: #d1d5db;
+      --gray-400: #9ca3af;
+      --gray-500: #6b7280;
+      --gray-600: #4b5563;
+      --gray-700: #374151;
+      --gray-800: #1f2937;
+      --gray-900: #111827;
+      --success-50: #f0fdf4;
+      --success-700: #15803d;
+      --warning-50: #fffbeb;
+      --warning-700: #b45309;
+      --danger-50: #fff1f2;
+      --danger-600: #e11d48;
+      --danger-700: #be123c;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--gray-100);
+      color: var(--gray-900);
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app-root {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ===== LOGIN SCREEN ===== */
+    .login-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 24px 16px;
+      background: linear-gradient(180deg, #ffffff 0%, var(--brink-50) 100%);
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 380px;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 28px 24px;
+      box-shadow: 0 10px 25px -5px rgba(205, 33, 23, 0.08), 0 4px 10px -2px rgba(0, 0, 0, 0.05);
+      border: 1px solid var(--gray-200);
+    }
+
+    .brink-logo-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-bottom: 24px;
+      text-align: center;
+    }
+
+    .brink-logo-mark {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      background: var(--brink-400);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 24px;
+      letter-spacing: -0.04em;
+      margin-bottom: 12px;
+      box-shadow: 0 6px 14px rgba(205, 33, 23, 0.28);
+    }
+
+    .brink-logo-title {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--gray-900);
+      letter-spacing: -0.02em;
+    }
+
+    .brink-logo-subtitle {
+      font-size: 13px;
+      color: var(--gray-500);
+      margin-top: 4px;
+    }
+
+    .form-field {
+      margin-bottom: 16px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--gray-700);
+      margin-bottom: 6px;
+    }
+
+    .form-input {
+      width: 100%;
+      padding: 11px 14px;
+      border: 1.5px solid var(--gray-300);
+      border-radius: 10px;
+      font-size: 15px;
+      color: var(--gray-900);
+      background: #ffffff;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .form-input:focus {
+      border-color: var(--brink-400);
+      box-shadow: 0 0 0 3px rgba(205, 33, 23, 0.12);
+    }
+
+    .btn-primary {
+      width: 100%;
+      background: var(--brink-400);
+      color: #ffffff;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+      margin-top: 4px;
+    }
+
+    .btn-primary:hover {
+      background: var(--brink-500);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.99);
+    }
+
+    .login-hint {
+      margin-top: 14px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--gray-500);
+    }
+
+    /* ===== CATALOG SCREEN ===== */
+    .catalog-screen {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .app-header {
+      background: var(--brink-400);
+      color: #ffffff;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+    }
+
+    .header-inner {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .header-mini-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .header-title {
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .header-subtitle {
+      font-size: 11px;
+      opacity: 0.9;
+    }
+
+    .btn-logout {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.15s ease;
+    }
+
+    .btn-logout:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    /* Search Bar */
+    .search-bar-wrap {
+      background: #ffffff;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gray-200);
+      position: sticky;
+      top: 58px;
+      z-index: 15;
+    }
+
+    .search-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .search-input-box {
+      position: relative;
+      flex: 1;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--gray-400);
+      pointer-events: none;
+      font-size: 14px;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 10px 36px 10px 36px;
+      border: 1.5px solid var(--gray-200);
+      border-radius: 10px;
+      font-size: 15px;
+      background: var(--gray-50);
+      color: var(--gray-900);
+      outline: none;
+      transition: all 0.15s ease;
+    }
+
+    .search-input:focus {
+      background: #ffffff;
+      border-color: var(--brink-400);
+      box-shadow: 0 0 0 3px rgba(205, 33, 23, 0.1);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: var(--gray-200);
+      border: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 12px;
+      color: var(--gray-600);
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .search-clear.visible {
+      display: flex;
+    }
+
+    .results-count {
+      font-size: 12px;
+      color: var(--gray-500);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    /* Dense List */
+    .catalog-content {
+      flex: 1;
+      padding: 12px 12px 28px;
+    }
+
+    .catalog-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    .dense-list {
+      background: #ffffff;
+      border: 1px solid var(--gray-200);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+
+    .dense-header {
+      display: none;
+      background: var(--gray-50);
+      border-bottom: 1px solid var(--gray-200);
+      padding: 10px 16px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gray-500);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .dense-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--gray-100);
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .dense-row:last-child {
+      border-bottom: none;
+    }
+
+    .dense-row:hover {
+      background: #fafafa;
+    }
+
+    .dense-row:active {
+      background: var(--brink-50);
+    }
+
+    .dense-thumb {
+      width: 50px;
+      height: 50px;
+      border-radius: 8px;
+      background: var(--gray-50);
+      border: 1px solid var(--gray-200);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      padding: 6px;
+    }
+
+    .dense-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .dense-sku {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--gray-900);
+    }
+
+    .dense-desc {
+      font-size: 13px;
+      color: var(--gray-600);
+      line-height: 1.35;
+      margin-top: 2px;
+    }
+
+    .dense-qty-col {
+      text-align: right;
+      flex-shrink: 0;
+      min-width: 64px;
+    }
+
+    .dense-qty-num {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--gray-900);
+      line-height: 1.1;
+    }
+
+    .dense-qty-num.low {
+      color: var(--warning-700);
+    }
+
+    .dense-qty-num.out {
+      color: var(--danger-600);
+    }
+
+    .dense-qty-label {
+      font-size: 10px;
+      color: var(--gray-500);
+      text-transform: uppercase;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    @media (min-width: 720px) {
+      .catalog-content {
+        padding: 16px 20px 32px;
+      }
+
+      .dense-header {
+        display: grid;
+        grid-template-columns: 64px 140px 1fr 120px;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .dense-row {
+        display: grid;
+        grid-template-columns: 64px 140px 1fr 120px;
+        gap: 16px;
+        padding: 11px 16px;
+      }
+
+      .dense-info {
+        display: contents;
+      }
+
+      .dense-desc {
+        margin-top: 0;
+        font-size: 14px;
+        color: var(--gray-800);
+      }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--gray-500);
+      font-size: 14px;
+    }
+
+    /* ===== PRODUCT DETAIL MODAL ===== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+      backdrop-filter: blur(2px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background: #ffffff;
+      border-radius: 18px;
+      width: 100%;
+      max-width: 440px;
+      overflow: hidden;
+      box-shadow: 0 25px 45px rgba(0, 0, 0, 0.28);
+      animation: popIn 0.15s ease-out;
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .modal-img-area {
+      background: #ffffff;
+      height: 280px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      position: relative;
+      border-bottom: 1px solid var(--gray-200);
+    }
+
+    @media (min-width: 720px) {
+      .modal-img-area {
+        height: 320px;
+      }
+    }
+
+    .modal-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid var(--gray-200);
+      background: #ffffff;
+      color: var(--gray-700);
+      font-size: 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
+    .modal-close:hover {
+      background: var(--gray-100);
+    }
+
+    .modal-body {
+      padding: 18px 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .modal-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sku-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--brink-600);
+      background: var(--brink-50);
+      padding: 4px 10px;
+      border-radius: 6px;
+      letter-spacing: 0.02em;
+    }
+
+    .stock-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .stock-ok {
+      background: var(--success-50);
+      color: var(--success-700);
+      border: 1px solid #bbf7d0;
+    }
+
+    .stock-low {
+      background: var(--warning-50);
+      color: var(--warning-700);
+      border: 1px solid #fde68a;
+    }
+
+    .stock-out {
+      background: var(--danger-50);
+      color: var(--danger-700);
+      border: 1px solid #fecdd3;
+    }
+
+    .modal-desc {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gray-900);
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-root">
+    <!-- LOGIN SCREEN -->
+    <main class="login-screen" id="loginScreen">
+      <div class="login-card">
+        <div class="brink-logo-box">
+          <div class="brink-logo-mark">HB</div>
+          <div class="brink-logo-title">Herramientas Brink</div>
+          <div class="brink-logo-subtitle">Catálogo de Despacho</div>
+        </div>
+
+        <form onsubmit="handleLogin(event)">
+          <div class="form-field">
+            <label class="form-label" for="userCode">Código de usuario</label>
+            <input class="form-input" id="userCode" type="text" value="DESP-01" placeholder="Ej. DESP-01" required />
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="userPass">Contraseña</label>
+            <input class="form-input" id="userPass" type="password" value="••••••••" placeholder="Ingresa tu contraseña" required />
+          </div>
+          <button class="btn-primary" type="submit">Iniciar sesión</button>
+        </form>
+        <div class="login-hint">Acceso exclusivo para personal de despacho y almacén.</div>
+      </div>
+    </main>
+
+    <!-- CATALOG SCREEN -->
+    <section class="catalog-screen" id="catalogScreen">
+      <header class="app-header">
+        <div class="header-inner">
+          <div class="header-left">
+            <div class="header-mini-logo">HB</div>
+            <div>
+              <div class="header-title">Catálogo de Despacho</div>
+              <div class="header-subtitle">Herramientas Brink</div>
+            </div>
+          </div>
+          <button class="btn-logout" onclick="logout()" title="Cerrar sesión">
+            Salir ↪
+          </button>
+        </div>
+      </header>
+
+      <div class="search-bar-wrap">
+        <div class="search-inner">
+          <div class="search-input-box">
+            <span class="search-icon">🔍</span>
+            <input
+              id="searchInput"
+              class="search-input"
+              type="text"
+              placeholder="Buscar por SKU o descripción..."
+              oninput="onSearchChange(this.value)"
+            />
+            <button id="searchClear" class="search-clear" onclick="clearSearch()" aria-label="Limpiar búsqueda">✕</button>
+          </div>
+          <span class="results-count" id="resultsCount">8 items</span>
+        </div>
+      </div>
+
+      <main class="catalog-content">
+        <div class="catalog-inner" id="catalogContainer"></div>
+      </main>
+    </section>
+  </div>
+
+  <!-- PRODUCT DETAIL MODAL -->
+  <div class="modal-backdrop" id="detailModal" onclick="closeModal()">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div class="modal-img-area">
+        <button class="modal-close" onclick="closeModal()" aria-label="Cerrar">✕</button>
+        <div id="modalImg"></div>
+      </div>
+      <div class="modal-body">
+        <div class="modal-meta">
+          <span class="sku-pill" id="modalSku"></span>
+          <span id="modalStock"></span>
+        </div>
+        <div class="modal-desc" id="modalDesc"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PRODUCTS = [
+      {
+        sku: "BRK-1042",
+        description: "Taladro Percutor Inalámbrico 20V Brushless 1/2\" con Maletín",
+        quantity: 48,
+        icon: "drill"
+      },
+      {
+        sku: "BRK-2085",
+        description: "Juego de Llaves Combinadas Métricas 8-19mm Acero Cr-V (12 Pzas)",
+        quantity: 125,
+        icon: "wrench"
+      },
+      {
+        sku: "BRK-3110",
+        description: "Amoladora Angular 4-1/2\" 850W Empuñadura Ergonómica",
+        quantity: 6,
+        icon: "grinder"
+      },
+      {
+        sku: "BRK-4018",
+        description: "Martillo de Uña Mango Fibra de Vidrio Antideslizante 16 oz",
+        quantity: 74,
+        icon: "hammer"
+      },
+      {
+        sku: "BRK-5029",
+        description: "Cinta Métrica Profesional 8m x 25mm con Freno Magnético",
+        quantity: 0,
+        icon: "tape"
+      },
+      {
+        sku: "BRK-6074",
+        description: "Set de Destornilladores Aislados 1000V Punta Imantada (6 Pzas)",
+        quantity: 32,
+        icon: "screwdriver"
+      },
+      {
+        sku: "BRK-7190",
+        description: "Alicate Universal de Fuerza 8\" Acero Forjado Mango Bi-Material",
+        quantity: 4,
+        icon: "pliers"
+      },
+      {
+        sku: "BRK-8250",
+        description: "Caja de Herramientas Metálica 5 Bandejas Uso Pesado Rojo Brink",
+        quantity: 19,
+        icon: "toolbox"
+      }
+    ];
+
+    let searchQuery = "";
+
+    function getToolSvg(type, size = 34) {
+      const c = "#cd2117";
+      const d = "#374151";
+      const svgs = {
+        drill: `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none"><rect x="10" y="16" width="32" height="16" rx="4" fill="${c}"/><rect x="42" y="20" width="12" height="8" rx="2" fill="${d}"/><path d="M54 24H60" stroke="${d}" stroke-width="3" stroke-linecap="round"/><path d="M18 32L14 50H24L27 32" fill="${d}"/><rect x="11" y="48" width="16" height="6" rx="2" fill="${c}"/></svg>`,
+        wrench: `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none"><path d="M44 12C39 12 35 16 35 21C35 22.5 35.4 23.9 36 25.1L16.5 44.6C14.5 46.6 14.5 49.8 16.5 51.8C18.5 53.8 21.7 53.8 23.7 51.8L43.2 32.3C44.4 32.9 45.8 33.3 47.3 33.3C52.3 33.3 56.3 29.3 56.3 24.3L49.5 26.5L45.5 22.5L47.7 15.7C46.6 13.5 45.4 12 44 12Z" fill="${d}" stroke="${c}" stroke-width="2.5"/></svg>`,
+        grinder: `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none"><circle cx="22" cy="34" r="14" fill="#e5e7eb" stroke="${d}" stroke-width="3"/><circle cx="22" cy="34" r="4" fill="${c}"/><rect x="26" y="22" width="28" height="12" rx="4" fill="${c}"/><rect x="18" y="16" width="10" height="6" rx="2" fill="${d}"/></svg>`,
+        hammer: `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none"><rect x="29" y="24" width="7" height="30" rx="3" fill="${c}"/><path d="M16 14H42L48 20L42 24H16V14Z" fill="${d}"/></svg>`,
+        tape: `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none"><rect x="12" y="16" width="36" height="32" rx="10" fill="${c}"/><circle cx="30" cy="32" r="9" fill="#fff"/><path d="M48 42H58" stroke="${d}" stroke-width="4" stroke-linecap="round"/></svg>`,
+        screwdriver: `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none"><rect x="14" y="34" width="12" height="18" rx="4" transform="rotate(-45 14 34)" fill="${c}"/><path d="M28 36L48 16L52 12" stroke="${d}" stroke-width="4" stroke-linecap="round"/></svg>`,
+        pliers: `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none"><path d="M24 14L30 28L20 50" stroke="${c}" stroke-width="5" stroke-linecap="round"/><path d="M40 14L34 28L44 50" stroke="${c}" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="28" r="4" fill="${d}"/></svg>`,
+        toolbox: `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none"><rect x="10" y="22" width="44" height="28" rx="4" fill="${c}"/><path d="M24 22V16C24 14.9 24.9 14 26 14H38C39.1 14 40 14.9 40 16V22" stroke="${d}" stroke-width="3.5"/><rect x="10" y="32" width="44" height="3" fill="${d}"/></svg>`
+      };
+      return svgs[type] || svgs.toolbox;
+    }
+
+    function getStockBadge(qty) {
+      if (qty === 0) return `<span class="stock-badge stock-out">● Agotado (0)</span>`;
+      if (qty <= 10) return `<span class="stock-badge stock-low">● ${qty} uds</span>`;
+      return `<span class="stock-badge stock-ok">● ${qty} uds</span>`;
+    }
+
+    function handleLogin(e) {
+      e.preventDefault();
+      document.getElementById("loginScreen").style.display = "none";
+      document.getElementById("catalogScreen").style.display = "flex";
+      renderCatalog();
+    }
+
+    function logout() {
+      document.getElementById("catalogScreen").style.display = "none";
+      document.getElementById("loginScreen").style.display = "flex";
+    }
+
+    function onSearchChange(val) {
+      searchQuery = val.trim().toLowerCase();
+      document.getElementById("searchClear").classList.toggle("visible", searchQuery.length > 0);
+      renderCatalog();
+    }
+
+    function clearSearch() {
+      const input = document.getElementById("searchInput");
+      input.value = "";
+      onSearchChange("");
+      input.focus();
+    }
+
+    function openModal(sku) {
+      const item = PRODUCTS.find((p) => p.sku === sku);
+      if (!item) return;
+      document.getElementById("modalImg").innerHTML = getToolSvg(item.icon, 180);
+      document.getElementById("modalSku").textContent = item.sku;
+      document.getElementById("modalStock").innerHTML = getStockBadge(item.quantity);
+      document.getElementById("modalDesc").textContent = item.description;
+      document.getElementById("detailModal").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("detailModal").classList.remove("open");
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeModal();
+    });
+
+    function renderCatalog() {
+      const filtered = PRODUCTS.filter(
+        (p) =>
+          p.sku.toLowerCase().includes(searchQuery) ||
+          p.description.toLowerCase().includes(searchQuery)
+      );
+
+      document.getElementById("resultsCount").textContent = `${filtered.length} ${
+        filtered.length === 1 ? "item" : "items"
+      }`;
+
+      const container = document.getElementById("catalogContainer");
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="empty-state">No se encontraron productos para "<strong>${searchQuery}</strong>".</div>`;
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="dense-list">
+          <div class="dense-header">
+            <div>Img</div>
+            <div>SKU</div>
+            <div>Descripción</div>
+            <div style="text-align:right;">Cantidad</div>
+          </div>
+          ${filtered
+            .map((p) => {
+              const qtyClass = p.quantity === 0 ? "out" : p.quantity <= 10 ? "low" : "";
+              return `
+                <div class="dense-row" onclick="openModal('${p.sku}')">
+                  <div class="dense-thumb">${getToolSvg(p.icon, 34)}</div>
+                  <div class="dense-info">
+                    <div class="dense-sku">${p.sku}</div>
+                    <div class="dense-desc">${p.description}</div>
+                  </div>
+                  <div class="dense-qty-col">
+                    <div class="dense-qty-num ${qtyClass}">${p.quantity}</div>
+                    <div class="dense-qty-label">${p.quantity === 0 ? "Agotado" : "Unidades"}</div>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      `;
+    }
+  </script>
+</body>
+</html>
