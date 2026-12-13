@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#cd2117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Brink Despacho" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <title>Herramientas Brink — Catálogo de Despacho</title>
+  <style>
+    :root {
+      --brink-50: #ffe9e8;
+      --brink-100: #f96c64;
+      --brink-200: #f14d44;
+      --brink-300: #e73026;
+      --brink-400: #cd2117;
+      --brink-500: #b3221b;
+      --brink-600: #99231d;
+      --gray-50: #f9fafb;
+      --gray-100: #f3f4f6;
+      --gray-200: #e5e7eb;
+      --gray-300: #d1d5db;
+      --gray-400: #9ca3af;
+      --gray-500: #6b7280;
+      --gray-600: #4b5563;
+      --gray-700: #374151;
+      --gray-800: #1f2937;
+      --gray-900: #111827;
+      --success-50: #f0fdf4;
+      --success-700: #15803d;
+      --warning-50: #fffbeb;
+      --warning-700: #b45309;
+      --danger-50: #fff1f2;
+      --danger-600: #e11d48;
+      --danger-700: #be123c;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--gray-100);
+      color: var(--gray-900);
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app-root {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ===== CATALOG SCREEN ===== */
+    .catalog-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .app-header {
+      background: var(--brink-400);
+      color: #ffffff;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+    }
+
+    .header-inner {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .header-mini-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .header-title {
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .header-subtitle {
+      font-size: 11px;
+      opacity: 0.9;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-install-header {
+      display: none;
+      background: #ffffff;
+      color: var(--brink-500);
+      border: none;
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      align-items: center;
+      gap: 5px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+
+    .btn-install-header.visible {
+      display: inline-flex;
+    }
+
+    .btn-install-header:hover {
+      background: var(--brink-50);
+    }
+
+    /* Search Bar */
+    .search-bar-wrap {
+      background: #ffffff;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gray-200);
+      position: sticky;
+      top: 58px;
+      z-index: 15;
+    }
+
+    .search-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .search-input-box {
+      position: relative;
+      flex: 1;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--gray-400);
+      pointer-events: none;
+      font-size: 14px;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 10px 36px 10px 36px;
+      border: 1.5px solid var(--gray-200);
+      border-radius: 10px;
+      font-size: 15px;
+      background: var(--gray-50);
+      color: var(--gray-900);
+      outline: none;
+      transition: all 0.15s ease;
+    }
+
+    .search-input:focus {
+      background: #ffffff;
+      border-color: var(--brink-400);
+      box-shadow: 0 0 0 3px rgba(205, 33, 23, 0.1);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: var(--gray-200);
+      border: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 12px;
+      color: var(--gray-600);
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .search-clear.visible {
+      display: flex;
+    }
+
+    .results-count {
+      font-size: 12px;
+      color: var(--gray-500);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    /* Dense List */
+    .images-warning { padding: 10px 16px; background: #fffbeb; color: #92400e; text-align: center; font-size: 13px; }
+    .images-warning[hidden] { display: none; }
+
+    .catalog-content {
+      flex: 1;
+      padding: 12px 12px 28px;
+    }
+
+    .catalog-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    .dense-list {
+      background: #ffffff;
+      border: 1px solid var(--gray-200);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+
+    .dense-header {
+      display: none;
+      background: var(--gray-50);
+      border-bottom: 1px solid var(--gray-200);
+      padding: 10px 16px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gray-500);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .dense-row {
+      display: flex;
+      width: 100%;
+      border: 0;
+      background: #ffffff;
+      font: inherit;
+      text-align: left;
+      color: inherit;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--gray-100);
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .dense-row:last-child {
+      border-bottom: none;
+    }
+
+    .dense-row:hover {
+      background: #fafafa;
+    }
+
+    .dense-row:active {
+      background: var(--brink-50);
+    }
+
+    .dense-thumb {
+      width: 50px;
+      height: 50px;
+      border-radius: 8px;
+      background: var(--gray-50);
+      border: 1px solid var(--gray-200);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      padding: 6px;
+    }
+
+    .dense-thumb, .modal-image {
+      text-align: center;
+      color: var(--gray-500);
+      font-size: 11px;
+    }
+
+    .dense-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .dense-sku, .dense-desc, .dense-qty-num, .dense-qty-label {
+      display: block;
+    }
+
+    .pagination {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin: 20px 0 0;
+    }
+
+    .pagination[hidden], .modal-zoom-controls[hidden] {
+      display: none;
+    }
+
+    .pagination button, .catalog-retry {
+      padding: 8px 14px;
+      border: 1px solid var(--gray-200);
+      border-radius: 8px;
+      background: #ffffff;
+      color: var(--gray-700);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .pagination button:disabled {
+      color: var(--gray-500);
+      cursor: default;
+    }
+
+    .catalog-retry {
+      display: block;
+      margin: -24px auto 0;
+    }
+
+    .dense-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .dense-sku {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--gray-900);
+    }
+
+    .dense-desc {
+      font-size: 13px;
+      color: var(--gray-600);
+      line-height: 1.35;
+      margin-top: 2px;
+    }
+
+    .dense-qty-col {
+      text-align: right;
+      flex-shrink: 0;
+      min-width: 64px;
+    }
+
+    .dense-qty-num {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--gray-900);
+      line-height: 1.1;
+    }
+
+    .dense-qty-num.low {
+      color: var(--warning-700);
+    }
+
+    .dense-qty-num.out {
+      color: var(--danger-600);
+    }
+
+    .dense-qty-label {
+      font-size: 10px;
+      color: var(--gray-500);
+      text-transform: uppercase;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    @media (min-width: 720px) {
+      .catalog-content {
+        padding: 16px 20px 32px;
+      }
+
+      .dense-header {
+        display: grid;
+        grid-template-columns: 64px 140px 1fr 120px;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .dense-row {
+        display: grid;
+        grid-template-columns: 64px 140px 1fr 120px;
+        gap: 16px;
+        padding: 11px 16px;
+      }
+
+      .dense-info {
+        display: contents;
+      }
+
+      .dense-desc {
+        margin-top: 0;
+        font-size: 14px;
+        color: var(--gray-800);
+      }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--gray-500);
+      font-size: 14px;
+    }
+
+    /* ===== PRODUCT DETAIL MODAL ===== */
+    .modal-card {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      border: 0;
+      background: #ffffff;
+      border-radius: 18px;
+      width: calc(100% - 32px);
+      max-width: 440px;
+      max-height: calc(100% - 32px);
+      overflow: auto;
+      box-shadow: 0 25px 45px rgba(0, 0, 0, 0.28);
+      animation: popIn 0.15s ease-out;
+    }
+
+    .modal-card::backdrop {
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(2px);
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .modal-img-area {
+      background: #ffffff;
+      height: 280px;
+      position: relative;
+      border-bottom: 1px solid var(--gray-200);
+    }
+
+    @media (min-width: 720px) {
+      .modal-img-area {
+        height: 320px;
+      }
+    }
+
+    .modal-image-viewport {
+      position: absolute;
+      inset: 50px 24px;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+
+    .modal-image {
+      display: grid;
+      place-items: center;
+      width: calc(100% * var(--image-zoom, 1));
+      height: calc(100% * var(--image-zoom, 1));
+    }
+
+    .modal-image > img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .modal-zoom-controls {
+      position: absolute;
+      bottom: 8px;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .modal-zoom-controls button {
+      min-width: 40px;
+      min-height: 36px;
+      border: 1px solid var(--gray-200);
+      border-radius: 8px;
+      background: #ffffff;
+      font: inherit;
+      color: var(--gray-700);
+      cursor: pointer;
+    }
+
+    .modal-zoom-controls button[aria-disabled="true"] {
+      color: var(--gray-500);
+      cursor: default;
+    }
+
+    .modal-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid var(--gray-200);
+      background: #ffffff;
+      color: var(--gray-700);
+      font-size: 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
+    .modal-close:hover {
+      background: var(--gray-100);
+    }
+
+    .modal-body {
+      padding: 18px 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .modal-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sku-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--brink-600);
+      background: var(--brink-50);
+      padding: 4px 10px;
+      border-radius: 6px;
+      letter-spacing: 0.02em;
+    }
+
+    .stock-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .stock-ok {
+      background: var(--success-50);
+      color: var(--success-700);
+      border: 1px solid #bbf7d0;
+    }
+
+    .stock-low {
+      background: var(--warning-50);
+      color: var(--warning-700);
+      border: 1px solid #fde68a;
+    }
+
+    .stock-out {
+      background: var(--danger-50);
+      color: var(--danger-700);
+      border: 1px solid #fecdd3;
+    }
+
+    .modal-desc {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gray-900);
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-root">
+    <!-- CATALOG SCREEN -->
+    <section class="catalog-screen">
+      <header class="app-header">
+        <div class="header-inner">
+          <div class="header-left">
+            <div class="header-mini-logo">HB</div>
+            <div>
+              <div class="header-title">Catálogo de Despacho</div>
+              <div class="header-subtitle">Herramientas Brink · Depósito 01</div>
+            </div>
+          </div>
+          <div class="header-actions">
+            <button id="btnInstallHeader" class="btn-install-header" type="button" onclick="installPwa()">
+              📲 Instalar
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div class="search-bar-wrap">
+        <div class="search-inner">
+          <div class="search-input-box">
+            <span class="search-icon">🔍</span>
+            <input
+              id="searchInput"
+              class="search-input"
+              type="search"
+              maxlength="80"
+              aria-label="Buscar por código o descripción"
+              placeholder="Buscar por código o descripción..."
+              oninput="onSearchChange(this.value)"
+            />
+            <button id="searchClear" class="search-clear" onclick="clearSearch()" aria-label="Limpiar búsqueda">✕</button>
+          </div>
+          <span class="results-count" id="resultsCount" aria-live="polite"></span>
+        </div>
+      </div>
+
+      <div id="imagesWarning" class="images-warning" role="status" hidden>Las imágenes no están disponibles en este momento.</div>
+      <main class="catalog-content">
+        <div class="catalog-inner" id="catalogContainer"></div>
+        <nav class="pagination" id="pagination" aria-label="Páginas de productos" hidden>
+          <button type="button" id="previousPage">Anterior</button>
+          <button type="button" id="nextPage">Siguiente</button>
+        </nav>
+      </main>
+    </section>
+  </div>
+
+  <!-- PRODUCT DETAIL MODAL -->
+  <dialog class="modal-card" id="detailModal" aria-labelledby="modalDesc" onclick="closeModalFromBackdrop(event)">
+    <div class="modal-img-area">
+      <button class="modal-close" type="button" onclick="closeModal()" aria-label="Cerrar" autofocus>✕</button>
+      <div class="modal-image-viewport" id="modalImageViewport" role="region" aria-label="Imagen del producto" tabindex="0">
+        <div class="modal-image" id="modalImg"></div>
+      </div>
+      <div class="modal-zoom-controls" id="zoomControls" role="group" aria-label="Zoom de imagen">
+        <button id="zoomOut" type="button" onclick="changeImageZoom(-0.5)" aria-label="Alejar imagen">−</button>
+        <output id="zoomLevel" aria-label="Ampliación">100%</output>
+        <button id="zoomIn" type="button" onclick="changeImageZoom(0.5)" aria-label="Acercar imagen">+</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="modal-meta">
+        <span class="sku-pill" id="modalSku"></span>
+        <span id="modalStock"></span>
+      </div>
+      <div class="modal-desc" id="modalDesc"></div>
+    </div>
+  </dialog>
+
+  <template id="listTemplate">
+    <div class="dense-list">
+      <div class="dense-header" aria-hidden="true">
+        <div>Img</div>
+        <div>SKU</div>
+        <div>Descripción</div>
+        <div style="text-align:right;">Cantidad</div>
+      </div>
+    </div>
+  </template>
+  <template id="productTemplate">
+    <button class="dense-row" type="button">
+      <span class="dense-thumb" aria-hidden="true"></span>
+      <span class="dense-info">
+        <span class="dense-sku"></span>
+        <span class="dense-desc"></span>
+      </span>
+      <span class="dense-qty-col">
+        <span class="dense-qty-num"></span>
+        <span class="dense-qty-label"></span>
+      </span>
+    </button>
+  </template>
+
+  <script>
+
+    const formInput = document.getElementById("searchInput");
+    const searchClear = document.getElementById("searchClear");
+    const productList = document.getElementById("catalogContainer");
+    const resultsCount = document.getElementById("resultsCount");
+    const previousPage = document.getElementById("previousPage");
+    const nextPage = document.getElementById("nextPage");
+    const pagination = document.getElementById("pagination");
+    const imagesWarning = document.getElementById("imagesWarning");
+    let imagesAvailable = null;
+    const dialog = document.getElementById("detailModal");
+    const modalImage = document.getElementById("modalImg");
+    const viewport = document.getElementById("modalImageViewport");
+    const zoomControls = document.getElementById("zoomControls");
+    const quantityFormat = new Intl.NumberFormat("es-VE", { maximumFractionDigits: 3 });
+    let page = 1;
+    let activeRequest;
+    let searchTimer;
+    let imageZoom = 1;
+    const maximumImageZoom = 3;
+
+    const setStatus = (message) => {
+      const status = document.createElement("div");
+      status.className = "empty-state";
+      status.textContent = message;
+      productList.replaceChildren(status);
+    };
+
+    const showProductImage = (container, product, onMissing) => {
+      const showPlaceholder = () => {
+        container.textContent = "Sin foto";
+        onMissing?.();
+      };
+
+      if (!product.imageUrl) {
+        showPlaceholder();
+        return;
+      }
+
+      const image = document.createElement("img");
+      image.alt = onMissing ? product.description || product.sku : "";
+      image.loading = onMissing ? "eager" : "lazy";
+      image.addEventListener("error", () => {
+        if (container.contains(image)) showPlaceholder();
+      }, { once: true });
+      container.replaceChildren(image);
+      image.src = product.imageUrl;
+    };
+
+    const setImageZoom = (nextZoom) => {
+      const centerX = (viewport.scrollLeft + viewport.clientWidth / 2) / viewport.scrollWidth;
+      const centerY = (viewport.scrollTop + viewport.clientHeight / 2) / viewport.scrollHeight;
+      imageZoom = nextZoom;
+      viewport.style.setProperty("--image-zoom", imageZoom);
+      viewport.scrollTo(
+        centerX * viewport.scrollWidth - viewport.clientWidth / 2,
+        centerY * viewport.scrollHeight - viewport.clientHeight / 2
+      );
+      document.getElementById("zoomLevel").value = imageZoom * 100 + "%";
+      document.getElementById("zoomOut").setAttribute("aria-disabled", imageZoom === 1);
+      document.getElementById("zoomIn").setAttribute("aria-disabled", imageZoom === maximumImageZoom);
+    };
+
+    const changeImageZoom = (step) => {
+      const nextZoom = Math.min(maximumImageZoom, Math.max(1, imageZoom + step));
+      if (nextZoom !== imageZoom) setImageZoom(nextZoom);
+    };
+
+    const openModal = (product) => {
+      document.getElementById("modalSku").textContent = product.sku;
+      document.getElementById("modalDesc").textContent = product.description || product.sku;
+      const stock = document.getElementById("modalStock");
+      const stockClass = product.quantity <= 0 ? "stock-out" : product.quantity <= 10 ? "stock-low" : "stock-ok";
+      stock.className = "stock-badge " + stockClass;
+      stock.textContent = product.quantity === 0 ? "Agotado (0)" : quantityFormat.format(product.quantity) + " uds";
+      zoomControls.hidden = false;
+      dialog.showModal();
+      showProductImage(modalImage, product, () => {
+        setImageZoom(1);
+        zoomControls.hidden = true;
+      });
+      setImageZoom(1);
+    };
+
+    const closeModal = () => dialog.close();
+
+    const closeModalFromBackdrop = (event) => {
+      if (event.target !== dialog) return;
+      const bounds = dialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right ||
+          event.clientY < bounds.top || event.clientY > bounds.bottom) {
+        closeModal();
+      }
+    };
+
+    const renderCatalog = ({ products, page: currentPage, hasMore, imagesAvailable: available }) => {
+      imagesAvailable = available;
+      imagesWarning.hidden = available;
+      page = currentPage;
+      resultsCount.textContent = "P\u00e1gina " + page;
+      pagination.hidden = page === 1 && !hasMore;
+      previousPage.disabled = page === 1;
+      nextPage.disabled = !hasMore;
+      if (products.length === 0) {
+        setStatus("No se encontraron productos.");
+        return;
+      }
+
+      const list = document.getElementById("listTemplate").content.firstElementChild.cloneNode(true);
+      const rowTemplate = document.getElementById("productTemplate");
+      for (const product of products) {
+        const row = rowTemplate.content.firstElementChild.cloneNode(true);
+        const description = row.querySelector(".dense-desc");
+        const quantity = row.querySelector(".dense-qty-num");
+        row.querySelector(".dense-sku").textContent = product.sku;
+        description.textContent = product.description || "Sin descripci\u00f3n";
+        quantity.textContent = quantityFormat.format(product.quantity);
+        quantity.classList.toggle("out", product.quantity <= 0);
+        quantity.classList.toggle("low", product.quantity > 0 && product.quantity <= 10);
+        row.querySelector(".dense-qty-label").textContent = product.quantity <= 0 ? "Agotado" : "Unidades";
+        showProductImage(row.querySelector(".dense-thumb"), product);
+        row.addEventListener("click", () => openModal(product));
+        list.append(row);
+      }
+      productList.replaceChildren(list);
+    };
+
+    const loadCatalog = async (targetPage) => {
+      activeRequest?.abort();
+      const request = new AbortController();
+      activeRequest = request;
+      const params = new URLSearchParams({ q: formInput.value.trim(), page: targetPage });
+      try {
+        resultsCount.textContent = "";
+        pagination.hidden = true;
+        setStatus("Consultando existencias del dep\u00f3sito 01\u2026");
+        const response = await fetch("/api/catalog?" + params, { signal: request.signal, cache: "no-store" });
+        if (!response.ok) throw new Error("Saint unavailable");
+        const result = await response.json();
+        if (!request.signal.aborted) renderCatalog(result);
+      } catch {
+        if (request.signal.aborted) return;
+        setStatus("No se pudieron consultar las existencias. Comprueba la conexi\u00f3n a la red interna.");
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "catalog-retry";
+        retry.textContent = "Reintentar";
+        retry.addEventListener("click", () => loadCatalog(targetPage));
+        productList.append(retry);
+      }
+    };
+
+    const onSearchChange = (value) => {
+      clearTimeout(searchTimer);
+      activeRequest?.abort();
+      searchClear.classList.toggle("visible", value.trim().length > 0);
+      pagination.hidden = true;
+      resultsCount.textContent = "";
+      setStatus("Buscando\u2026");
+      searchTimer = setTimeout(() => loadCatalog(1), 250);
+    };
+
+    const clearSearch = () => {
+      formInput.value = "";
+      onSearchChange("");
+      formInput.focus();
+    };
+
+    previousPage.addEventListener("click", () => loadCatalog(page - 1));
+    nextPage.addEventListener("click", () => loadCatalog(page + 1));
+    let deferredInstallPrompt = null;
+
+    function toggleInstallButtons(show) {
+      document.getElementById("btnInstallHeader").classList.toggle("visible", show);
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      toggleInstallButtons(true);
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      toggleInstallButtons(false);
+    });
+
+    async function installPwa() {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === "accepted") {
+        deferredInstallPrompt = null;
+        toggleInstallButtons(false);
+      }
+    }
+
+    loadCatalog(1);
+    setInterval(async () => {
+      try {
+        const response = await fetch("/api/images-status", { cache: "no-store" });
+        if (!response.ok) return;
+        const { available } = await response.json();
+        if (imagesAvailable !== null && available !== imagesAvailable) {
+          imagesAvailable = available;
+          imagesWarning.hidden = available;
+          if (!activeRequest?.signal.aborted) loadCatalog(page);
+        }
+      } catch { /* La siguiente comprobación reintentará. */ }
+    }, 30000);
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

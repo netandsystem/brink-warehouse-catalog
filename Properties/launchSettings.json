@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "Local Saint": {
+      "applicationUrl": "http://localhost:5180",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ConnectionStrings__Saint": "Data Source=localhost;Initial Catalog=EnterpriseAdminDb;Integrated Security=True;Encrypt=True;TrustServerCertificate=True",
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "commandName": "Project"
+    }
+  }
+}
