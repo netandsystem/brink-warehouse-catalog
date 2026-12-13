@@ -17,3 +17,7 @@ El job `warehouse-catalog-images` en `brink-workflows` lee el mapa SKU → archi
 ## Prueba del almacenamiento compartido
 
 Construye la imagen de `brink-workflows` con la etiqueta `brink-workflows:codex-warehouse-smoke`, crea una carpeta vacía de prueba y establece su ruta absoluta en `BRINK_WAREHOUSE_IMAGES_DIR`. Ejecuta `docker compose -f compose.images-test.yml up --build --abort-on-container-exit --exit-code-from check`. El servicio de prueba escribe una imagen y verifica que el catálogo la sirva. Al finalizar ejecuta `docker compose -f compose.images-test.yml down`. La carpeta de prueba conserva los archivos generados.
+
+## Pruebas automatizadas
+
+Ejecuta `dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj`. Las pruebas de imágenes no requieren servicios externos. La prueba de integración de Saint se omite salvo que se configure `WAREHOUSE_TEST_SAINT_CONNECTION` apuntando a una base de datos aislada preparada con `tests/Brink.WarehouseCatalog.Tests/saint-fixture.sql`. El fixture crea tablas y datos de prueba y debe ejecutarse únicamente en una base vacía destinada a pruebas.
