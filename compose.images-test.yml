@@ -1,0 +1,51 @@
+services:
+  catalog:
+    build: .
+    environment:
+      ASPNETCORE_URLS: "http://+:8080;http://127.0.0.1:8081"
+      ConnectionStrings__Saint: "Server=unused;Database=unused;User ID=unused;Password=unused;TrustServerCertificate=true"
+      Lan__AllowedNetworks: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+      WarehouseImages__Directory: /warehouse-images/catalog
+    volumes:
+      - type: bind
+        source: ${BRINK_WAREHOUSE_IMAGES_DIR:?Configure una carpeta de prueba existente}
+        target: /warehouse-images
+        read_only: true
+        bind:
+          create_host_path: false
+
+  check:
+    image: ${BRINK_WORKFLOWS_TEST_IMAGE:-brink-workflows:codex-warehouse-smoke}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        attempts=0
+        until curl -fsS http://catalog:8080/api/images-status | grep -q 'false'; do
+          attempts=$((attempts + 1))
+          [ "$attempts" -lt 30 ] || exit 1
+          sleep 1
+        done
+        mkdir -p /warehouse-images/catalog/images
+        cp /fixture/icon-192.png /warehouse-images/catalog/images/0000001_0.png
+        printf '%s' '{"TEST":"0000001_0.png"}' > /warehouse-images/catalog/images-map.json
+        curl -fsS http://catalog:8080/api/images-status | grep -q 'true'
+        attempts=0
+        until curl -fsS http://catalog:8080/product-images/0000001_0.png -o /tmp/result.png; do
+          attempts=$$((attempts + 1))
+          [ "$$attempts" -lt 30 ] || exit 1
+          sleep 1
+        done
+        cmp /fixture/icon-192.png /tmp/result.png
+        echo "La imagen compartida se sirve correctamente."
+    volumes:
+      - type: bind
+        source: ${BRINK_WAREHOUSE_IMAGES_DIR:?Configure una carpeta de prueba existente}
+        target: /warehouse-images
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./wwwroot/icons
+        target: /fixture
+        read_only: true
+    depends_on:
+      - catalog
