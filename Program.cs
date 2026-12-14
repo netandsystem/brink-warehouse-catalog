@@ -17,6 +17,10 @@ var connectionString = builder.Configuration.GetConnectionString("Saint");
 if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("ConnectionStrings:Saint es obligatorio.");
 
+var refreshSeconds = builder.Configuration.GetValue<int?>("Catalog:RefreshIntervalSeconds") ?? 30;
+if (refreshSeconds is < 5 or > 3600)
+    throw new InvalidOperationException("Catalog:RefreshIntervalSeconds debe estar entre 5 y 3600.");
+
 var imageRoot = builder.Configuration["WarehouseImages:Directory"] ?? "warehouse-images";
 var images = new WarehouseImages(Path.GetFullPath(imageRoot, builder.Environment.ContentRootPath));
 var allowedNetworks = (builder.Configuration["Lan:AllowedNetworks"] ?? "")
@@ -71,6 +75,12 @@ app.MapGet("/api/catalog", async (string? q, int? page, SaintCatalog catalog, Ht
         SentrySdk.CaptureException(ex);
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
+});
+
+app.MapGet("/api/catalog-settings", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { refreshIntervalSeconds = refreshSeconds });
 });
 
 app.MapGet("/api/images-status", async (HttpContext context, CancellationToken cancellationToken) =>

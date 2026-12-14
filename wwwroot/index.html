@@ -646,6 +646,7 @@
         </div>
       </div>
 
+      <div id="refreshWarning" class="images-warning" role="status" hidden>No se pudieron actualizar las existencias. Se muestran los últimos datos disponibles.</div>
       <div id="imagesWarning" class="images-warning" role="status" hidden>Las imágenes no están disponibles en este momento.</div>
       <main class="catalog-content">
         <div class="catalog-inner" id="catalogContainer"></div>
@@ -723,6 +724,11 @@
     let activeRequest;
     let searchTimer;
     let imageZoom = 1;
+    let refreshSeconds = 30;
+    let refreshTimer;
+    let loading = false;
+    let selectedSku = null;
+    const refreshWarning = document.getElementById("refreshWarning");
     const maximumImageZoom = 3;
 
     const setStatus = (message) => {
@@ -772,13 +778,18 @@
       if (nextZoom !== imageZoom) setImageZoom(nextZoom);
     };
 
-    const openModal = (product) => {
-      document.getElementById("modalSku").textContent = product.sku;
+    const updateModalStock = (product) => {
       document.getElementById("modalDesc").textContent = product.description || product.sku;
       const stock = document.getElementById("modalStock");
       const stockClass = product.quantity <= 0 ? "stock-out" : product.quantity <= 10 ? "stock-low" : "stock-ok";
       stock.className = "stock-badge " + stockClass;
       stock.textContent = product.quantity === 0 ? "Agotado (0)" : quantityFormat.format(product.quantity) + " uds";
+    };
+
+    const openModal = (product) => {
+      selectedSku = product.sku;
+      document.getElementById("modalSku").textContent = product.sku;
+      updateModalStock(product);
       zoomControls.hidden = false;
       dialog.showModal();
       showProductImage(modalImage, product, () => {
@@ -789,6 +800,7 @@
     };
 
     const closeModal = () => dialog.close();
+    dialog.addEventListener("close", () => { selectedSku = null; });
 
     const closeModalFromBackdrop = (event) => {
       if (event.target !== dialog) return;
@@ -800,6 +812,10 @@
     };
 
     const renderCatalog = ({ products, page: currentPage, hasMore, imagesAvailable: available }) => {
+      if (dialog.open && selectedSku) {
+        const selected = products.find(product => product.sku === selectedSku);
+        if (selected) updateModalStock(selected);
+      }
       imagesAvailable = available;
       imagesWarning.hidden = available;
       page = currentPage;
@@ -831,21 +847,41 @@
       productList.replaceChildren(list);
     };
 
-    const loadCatalog = async (targetPage) => {
+    const scheduleRefresh = () => {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        if (!document.hidden && !loading) loadCatalog(page, true);
+        else scheduleRefresh();
+      }, refreshSeconds * 1000);
+    };
+
+    const loadCatalog = async (targetPage, background = false) => {
+      clearTimeout(refreshTimer);
       activeRequest?.abort();
+      if (!background) page = targetPage;
+      loading = true;
       const request = new AbortController();
       activeRequest = request;
       const params = new URLSearchParams({ q: formInput.value.trim(), page: targetPage });
       try {
-        resultsCount.textContent = "";
-        pagination.hidden = true;
-        setStatus("Consultando existencias del dep\u00f3sito 01\u2026");
+        if (!background) {
+          resultsCount.textContent = "";
+          pagination.hidden = true;
+          setStatus("Consultando existencias del dep\u00f3sito 01\u2026");
+        }
         const response = await fetch("/api/catalog?" + params, { signal: request.signal, cache: "no-store" });
         if (!response.ok) throw new Error("Saint unavailable");
         const result = await response.json();
-        if (!request.signal.aborted) renderCatalog(result);
+        if (!request.signal.aborted) {
+          refreshWarning.hidden = true;
+          renderCatalog(result);
+        }
       } catch {
         if (request.signal.aborted) return;
+        if (background) {
+          refreshWarning.hidden = false;
+          return;
+        }
         setStatus("No se pudieron consultar las existencias. Comprueba la conexi\u00f3n a la red interna.");
         const retry = document.createElement("button");
         retry.type = "button";
@@ -853,11 +889,17 @@
         retry.textContent = "Reintentar";
         retry.addEventListener("click", () => loadCatalog(targetPage));
         productList.append(retry);
+      } finally {
+        if (activeRequest === request) {
+          loading = false;
+          scheduleRefresh();
+        }
       }
     };
 
     const onSearchChange = (value) => {
       clearTimeout(searchTimer);
+      clearTimeout(refreshTimer);
       activeRequest?.abort();
       searchClear.classList.toggle("visible", value.trim().length > 0);
       pagination.hidden = true;
@@ -902,18 +944,13 @@
     }
 
     loadCatalog(1);
-    setInterval(async () => {
-      try {
-        const response = await fetch("/api/images-status", { cache: "no-store" });
-        if (!response.ok) return;
-        const { available } = await response.json();
-        if (imagesAvailable !== null && available !== imagesAvailable) {
-          imagesAvailable = available;
-          imagesWarning.hidden = available;
-          if (!activeRequest?.signal.aborted) loadCatalog(page);
-        }
-      } catch { /* La siguiente comprobación reintentará. */ }
-    }, 30000);
+    fetch("/api/catalog-settings", { cache: "no-store" })
+      .then(response => response.ok ? response.json() : Promise.reject())
+      .then(settings => { refreshSeconds = settings.refreshIntervalSeconds; if (!loading) scheduleRefresh(); })
+      .catch(() => {});
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !loading) loadCatalog(page, true);
+    });
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {

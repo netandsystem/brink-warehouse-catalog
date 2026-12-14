@@ -57,3 +57,18 @@ Configura `SENTRY_DSN` en el entorno del contenedor para enviar errores a Sentry
 ## Publicación de imagen
 
 Al recibir cambios en `main`, GitHub Actions ejecuta las pruebas y publica la imagen `netandsystem/brink-warehouse-catalog` con las etiquetas del SHA del commit y `latest`. Configura los secretos de GitHub `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN` con acceso al repositorio de Docker Hub. Los cambios en `development` y las solicitudes de extracción ejecutan las validaciones.
+
+La variable Catalog__RefreshIntervalSeconds configura la renovación automática de existencias. El valor predeterminado es 30 segundos y admite valores entre 5 y 3600.
+
+### Configuración local por desarrollador
+
+En desarrollo, ASP.NET Core carga automáticamente `appsettings.Development.json`. Este archivo está excluido de Git: cada desarrollador puede crearlo en la raíz del proyecto con su propia configuración, por ejemplo:
+
+```json
+{
+  "Lan": { "AllowedNetworks": "192.168.1.0/24" },
+  "WarehouseImages": { "Directory": "C:\\ruta\\a\\imagenes-de-prueba" }
+}
+```
+
+Ejecuta `dotnet run --launch-profile "Local Saint"` y utiliza la IP del equipo para acceder desde la LAN. Cambia la subred y la ruta según tu entorno. Las variables de entorno del perfil o de la sesión tienen prioridad sobre este archivo; no guardes contraseñas en él sin protegerlas.

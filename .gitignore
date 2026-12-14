@@ -5,3 +5,6 @@ Thumbs.db
 **/bin/
 **/obj/
 warehouse-images/
+
+# Configuración local de cada desarrollador
+appsettings.Development.json
