@@ -473,7 +473,7 @@
       position: absolute;
       top: 44px;
       left: 50%;
-      height: calc(100% - 92px);
+      height: calc(100% - 60px);
       aspect-ratio: 1;
       max-width: calc(100% - 48px);
       transform: translateX(-50%);
@@ -484,8 +484,8 @@
     .modal-image {
       display: grid;
       place-items: center;
-      width: calc(100% * var(--image-zoom, 1));
-      height: calc(100% * var(--image-zoom, 1));
+      width: 100%;
+      height: 100%;
     }
 
     .modal-image > img {
@@ -494,31 +494,28 @@
       object-fit: contain;
     }
 
-    .modal-zoom-controls {
-      position: absolute;
-      bottom: 8px;
-      left: 0;
-      right: 0;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      gap: 8px;
+    .modal-image-viewport { cursor: zoom-in; }
+    .fullscreen-image {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      margin: 0;
+      padding: 48px 16px 16px;
+      border: 0;
+      background: #fff;
     }
-
-    .modal-zoom-controls button {
-      min-width: 40px;
-      min-height: 36px;
-      border: 1px solid var(--gray-200);
-      border-radius: 8px;
-      background: #ffffff;
-      font: inherit;
-      color: var(--gray-700);
-      cursor: pointer;
-    }
-
-    .modal-zoom-controls button[aria-disabled="true"] {
-      color: var(--gray-500);
-      cursor: default;
+    .fullscreen-image::backdrop { background: #fff; }
+    .fullscreen-image img { width: 100%; height: 100%; object-fit: contain; }
+    .fullscreen-image .modal-close { z-index: 1; }
+    @media (prefers-reduced-motion: no-preference) {
+      .fullscreen-image[open] { animation: image-viewer-enter 180ms ease-out; }
+      @keyframes image-viewer-enter {
+        from { opacity: 0; transform: scale(0.96); }
+        to { opacity: 1; transform: scale(1); }
+      }
     }
 
     .modal-close {
@@ -661,14 +658,9 @@
   <dialog class="modal-card" id="detailModal" aria-labelledby="modalDesc" onclick="closeModalFromBackdrop(event)">
     <div class="modal-img-area">
       <button class="modal-close" type="button" onclick="closeModal()" aria-label="Cerrar" autofocus>✕</button>
-      <div class="modal-image-viewport" id="modalImageViewport" role="region" aria-label="Imagen del producto" tabindex="0">
-        <div class="modal-image" id="modalImg"></div>
-      </div>
-      <div class="modal-zoom-controls" id="zoomControls" role="group" aria-label="Zoom de imagen">
-        <button id="zoomOut" type="button" onclick="changeImageZoom(-0.5)" aria-label="Alejar imagen">−</button>
-        <output id="zoomLevel" aria-label="Ampliación">100%</output>
-        <button id="zoomIn" type="button" onclick="changeImageZoom(0.5)" aria-label="Acercar imagen">+</button>
-      </div>
+      <button class="modal-image-viewport" id="modalImageViewport" type="button" aria-label="Ver imagen a pantalla completa" style="border:0; padding:0; background:white">
+        <span class="modal-image" id="modalImg"></span>
+      </button>
     </div>
     <div class="modal-body">
       <div class="modal-meta">
@@ -677,6 +669,11 @@
       </div>
       <div class="modal-desc" id="modalDesc"></div>
     </div>
+  </dialog>
+
+  <dialog class="fullscreen-image" id="imageDialog" aria-label="Imagen del producto">
+    <button class="modal-close" type="button" id="closeImage" aria-label="Cerrar imagen">✕</button>
+    <img id="fullscreenImg" alt="">
   </dialog>
 
   <template id="listTemplate">
@@ -717,18 +714,18 @@
     const dialog = document.getElementById("detailModal");
     const modalImage = document.getElementById("modalImg");
     const viewport = document.getElementById("modalImageViewport");
-    const zoomControls = document.getElementById("zoomControls");
+    const imageDialog = document.getElementById("imageDialog");
+    const fullscreenImg = document.getElementById("fullscreenImg");
+    let selectedProduct = null;
     const quantityFormat = new Intl.NumberFormat("es-VE", { maximumFractionDigits: 3 });
     let page = 1;
     let activeRequest;
     let searchTimer;
-    let imageZoom = 1;
     let refreshSeconds = 30;
     let refreshTimer;
     let loading = false;
     let selectedSku = null;
     const refreshWarning = document.getElementById("refreshWarning");
-    const maximumImageZoom = 3;
 
     const setStatus = (message) => {
       const status = document.createElement("div");
@@ -758,24 +755,14 @@
       image.src = product.imageUrl;
     };
 
-    const setImageZoom = (nextZoom) => {
-      const centerX = (viewport.scrollLeft + viewport.clientWidth / 2) / viewport.scrollWidth;
-      const centerY = (viewport.scrollTop + viewport.clientHeight / 2) / viewport.scrollHeight;
-      imageZoom = nextZoom;
-      viewport.style.setProperty("--image-zoom", imageZoom);
-      viewport.scrollTo(
-        centerX * viewport.scrollWidth - viewport.clientWidth / 2,
-        centerY * viewport.scrollHeight - viewport.clientHeight / 2
-      );
-      document.getElementById("zoomLevel").value = imageZoom * 100 + "%";
-      document.getElementById("zoomOut").setAttribute("aria-disabled", imageZoom === 1);
-      document.getElementById("zoomIn").setAttribute("aria-disabled", imageZoom === maximumImageZoom);
+    const openFullscreenImage = (product) => {
+      if (!product?.imageUrl) return;
+      fullscreenImg.alt = product.description || product.sku;
+      fullscreenImg.src = product.imageUrl;
+      imageDialog.showModal();
     };
-
-    const changeImageZoom = (step) => {
-      const nextZoom = Math.min(maximumImageZoom, Math.max(1, imageZoom + step));
-      if (nextZoom !== imageZoom) setImageZoom(nextZoom);
-    };
+    document.getElementById("closeImage").addEventListener("click", () => imageDialog.close());
+    viewport.addEventListener("click", () => openFullscreenImage(selectedProduct));
 
     const updateModalStock = (product) => {
       document.getElementById("modalDesc").textContent = product.description || product.sku;
@@ -787,19 +774,16 @@
 
     const openModal = (product) => {
       selectedSku = product.sku;
+      selectedProduct = product;
       document.getElementById("modalSku").textContent = product.sku;
       updateModalStock(product);
-      zoomControls.hidden = false;
       dialog.showModal();
-      showProductImage(modalImage, product, () => {
-        setImageZoom(1);
-        zoomControls.hidden = true;
-      });
-      setImageZoom(1);
+      showProductImage(modalImage, product, () => { viewport.disabled = true; });
+      viewport.disabled = !product.imageUrl;
     };
 
     const closeModal = () => dialog.close();
-    dialog.addEventListener("close", () => { selectedSku = null; });
+    dialog.addEventListener("close", () => { selectedSku = null; selectedProduct = null; });
 
     const closeModalFromBackdrop = (event) => {
       if (event.target !== dialog) return;
@@ -840,6 +824,11 @@
         quantity.classList.toggle("low", product.quantity > 0 && product.quantity <= 10);
         row.querySelector(".dense-qty-label").textContent = product.quantity <= 0 ? "Agotado" : "Unidades";
         showProductImage(row.querySelector(".dense-thumb"), product);
+        row.querySelector(".dense-thumb").addEventListener("click", (event) => {
+          if (!product.imageUrl || !event.currentTarget.querySelector("img")) return;
+          event.stopPropagation();
+          openFullscreenImage(product);
+        });
         row.addEventListener("click", () => openModal(product));
         list.append(row);
       }
