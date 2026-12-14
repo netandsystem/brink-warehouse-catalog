@@ -12,3 +12,8 @@
 
 - **Pendiente:** Evaluar y configurar resolución DNS interna (`catalogo.herramientasbrink.com` → IP LAN de `serveapp`) en el balanceador de la empresa o mediante un DNS local en `serveapp` configurado en el DHCP del balanceador.
 - **Contexto:** El registro `A` actual vive en el DNS público de GoDaddy. Si los dispositivos del personal en almacén usan una red Wi-Fi sin salida a internet, no podrán resolver el subdominio contra GoDaddy y no podrán usar HTTPS con el certificado público (necesario para instalar la app como PWA completa).
+
+## 3. Renovación del certificado SSL cada 90 días (si se mantiene como PWA con HTTPS)
+
+- **Pendiente:** Automatizar la renovación del certificado de Let's Encrypt para `catalogo.herramientasbrink.com` (por ejemplo mediante API DNS-01 con GoDaddy/`acme.sh` o delegando los nameservers a Cloudflare DNS gratis + script que regenere `/etc/brink/tls/catalog.pfx` y reinicie el contenedor), o en su defecto renovar manualmente con `certbot --manual` antes de cada vencimiento.
+- **Contexto:** Si se mantiene el acceso por HTTPS con dominio para soportar instalación PWA y DNS local, el certificado de Let's Encrypt vence cada 90 días y dejará de validar si no se renueva a tiempo. Alternativamente, si se opta por usar solo HTTP en LAN (`http://192.168.0.20`), esta deuda desaparece.
