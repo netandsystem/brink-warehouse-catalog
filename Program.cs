@@ -1,10 +1,18 @@
 using System.Net;
+using Serilog;
 using Brink.WarehouseCatalog;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Data.SqlClient;
 using IpNetwork = System.Net.IPNetwork;
 
 var builder = WebApplication.CreateBuilder(args);
+if (!string.IsNullOrWhiteSpace(builder.Configuration["SENTRY_DSN"] ?? builder.Configuration["Sentry:Dsn"]))
+    builder.WebHost.UseSentry();
+builder.Services.AddSerilog((services, logger) => logger
+    .ReadFrom.Configuration(builder.Configuration)
+    .ReadFrom.Services(services)
+    .Enrich.FromLogContext()
+    .WriteTo.Console());
 var connectionString = builder.Configuration.GetConnectionString("Saint");
 if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("ConnectionStrings:Saint es obligatorio.");
@@ -35,6 +43,12 @@ app.Use(async (context, next) =>
     await next();
 });
 
+app.MapGet("/health", (HttpContext context) =>
+    context.Connection.RemoteIpAddress is { } remote &&
+    (IPAddress.IsLoopback(remote) || (remote.IsIPv4MappedToIPv6 && IPAddress.IsLoopback(remote.MapToIPv4())))
+        ? Results.Ok(new { status = "healthy" })
+        : Results.NotFound());
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -54,6 +68,7 @@ app.MapGet("/api/catalog", async (string? q, int? page, SaintCatalog catalog, Ht
     catch (SqlException ex)
     {
         logger.LogError(ex, "No se pudo consultar el catalogo de Saint.");
+        SentrySdk.CaptureException(ex);
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 });

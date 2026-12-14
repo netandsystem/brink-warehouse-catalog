@@ -21,3 +21,11 @@ Construye la imagen de `brink-workflows` con la etiqueta `brink-workflows:codex-
 ## Pruebas automatizadas
 
 Ejecuta `dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj`. Las pruebas de imágenes no requieren servicios externos. La prueba de integración de Saint se omite salvo que se configure `WAREHOUSE_TEST_SAINT_CONNECTION` apuntando a una base de datos aislada preparada con `tests/Brink.WarehouseCatalog.Tests/saint-fixture.sql`. El fixture crea tablas y datos de prueba y debe ejecutarse únicamente en una base vacía destinada a pruebas.
+
+## Observabilidad
+
+Configura `SENTRY_DSN` en el entorno del contenedor para enviar errores a Sentry. Serilog escribe eventos estructurados en la consola.
+
+## Publicación de imagen
+
+Al recibir cambios en `main`, GitHub Actions ejecuta las pruebas y publica la imagen `netandsystem/brink-warehouse-catalog` con las etiquetas del SHA del commit y `latest`. Configura los secretos de GitHub `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN` con acceso al repositorio de Docker Hub. Los cambios en `development` y las solicitudes de extracción ejecutan las validaciones.

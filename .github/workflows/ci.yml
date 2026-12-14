@@ -1,0 +1,79 @@
+name: Validar catálogo
+
+on:
+  pull_request:
+    branches: [main, development]
+  push:
+    branches: [main, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Iniciar SQL Server de prueba
+        run: |
+          docker run -d --name warehouse-test-sql -p 127.0.0.1:14333:1433 \
+            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e 'MSSQL_SA_PASSWORD=FixtureOnly9!Warehouse' \
+            mcr.microsoft.com/mssql/server:2022-latest
+          for attempt in $(seq 1 60); do
+            if docker exec warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'FixtureOnly9!Warehouse' -C -Q 'SELECT 1' -b >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          docker logs warehouse-test-sql
+          exit 1
+      - name: Preparar base aislada
+        run: |
+          docker exec warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'FixtureOnly9!Warehouse' -C -Q 'CREATE DATABASE WarehouseFixture' -b
+          docker exec -i warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -d WarehouseFixture -U sa -P 'FixtureOnly9!Warehouse' -C -b < tests/Brink.WarehouseCatalog.Tests/saint-fixture.sql
+      - name: Ejecutar pruebas
+        env:
+          WAREHOUSE_TEST_SAINT_CONNECTION: "Server=127.0.0.1,14333;Database=WarehouseFixture;User ID=sa;Password=FixtureOnly9!Warehouse;Encrypt=True;TrustServerCertificate=True"
+        run: dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj --configuration Release --nologo
+      - name: Construir imagen
+        run: docker build -t warehouse-catalog:ci .
+
+      - name: Verificar healthcheck de la imagen
+        run: |
+          docker run -d --name warehouse-health \
+            -e 'ConnectionStrings__Saint=Server=unused;Database=unused;User ID=unused;Password=unused' \
+            warehouse-catalog:ci
+          for attempt in $(seq 1 20); do
+            state=$(docker inspect --format '{{.State.Health.Status}}' warehouse-health)
+            if [ "$state" = healthy ]; then exit 0; fi
+            if [ "$state" = unhealthy ]; then docker logs warehouse-health; exit 1; fi
+            sleep 3
+          done
+          docker logs warehouse-health
+          exit 1
+
+  publish:
+    name: Publicar imagen en Docker Hub
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    concurrency:
+      group: warehouse-catalog-docker-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Autenticar en Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publicar imagen
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            netandsystem/brink-warehouse-catalog:${{ github.sha }}
+            netandsystem/brink-warehouse-catalog:latest

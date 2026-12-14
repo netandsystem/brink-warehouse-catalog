@@ -2,7 +2,7 @@ services:
   catalog:
     build: .
     environment:
-      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_URLS: "http://+:8080;http://127.0.0.1:8081"
       ConnectionStrings__Saint: "Server=unused;Database=unused;User ID=unused;Password=unused;TrustServerCertificate=true"
       Lan__AllowedNetworks: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
       WarehouseImages__Directory: /warehouse-images/catalog
