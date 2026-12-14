@@ -464,20 +464,19 @@
 
     .modal-img-area {
       background: #ffffff;
-      height: 280px;
+      height: min(calc(100vw - 32px), 380px, 55dvh);
       position: relative;
       border-bottom: 1px solid var(--gray-200);
     }
 
-    @media (min-width: 720px) {
-      .modal-img-area {
-        height: 320px;
-      }
-    }
-
     .modal-image-viewport {
       position: absolute;
-      inset: 50px 24px;
+      top: 44px;
+      left: 50%;
+      height: calc(100% - 92px);
+      aspect-ratio: 1;
+      max-width: calc(100% - 48px);
+      transform: translateX(-50%);
       overflow: auto;
       overscroll-behavior: contain;
     }
