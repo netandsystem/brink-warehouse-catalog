@@ -40,16 +40,61 @@ jobs:
       - name: Construir imagen
         run: docker build -t warehouse-catalog:ci .
 
+      - name: Verificar healthcheck
+        run: |
+          docker run -d --name warehouse-health -e 'ConnectionStrings__Saint=Server=unused;Database=unused;User ID=unused;Password=unused' warehouse-catalog:ci
+          for attempt in $(seq 1 20); do
+            state=$(docker inspect --format '{{.State.Health.Status}}' warehouse-health)
+            if [ "$state" = healthy ]; then exit 0; fi
+            if [ "$state" = unhealthy ]; then docker logs warehouse-health; exit 1; fi
+            sleep 3
+          done
+          docker logs warehouse-health
+          exit 1
+
   publish:
     name: Publicar imagen en Docker Hub
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     concurrency:
       group: warehouse-catalog-docker-publish
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Leer versión del proyecto
+        id: version
+        shell: bash
+        run: |
+          version="$(dotnet msbuild Brink.WarehouseCatalog.csproj -getProperty:Version -nologo)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ ]] || [ "${#version}" -gt 127 ]; then
+            echo "La versión del proyecto no es válida para la publicación." >&2
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Comprobar etiqueta Git
+        id: git_tag
+        shell: bash
+        env:
+          IMAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          tag_ref="refs/tags/v${IMAGE_VERSION}"
+          existing_tag="$(git ls-remote --refs origin "$tag_ref")"
+          if [[ -n "$existing_tag" ]]; then
+            git fetch --no-tags origin "$tag_ref"
+            if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$GITHUB_SHA" ]]; then
+              echo "La etiqueta v${IMAGE_VERSION} ya pertenece a otro commit. Incrementa la versión del proyecto." >&2
+              exit 1
+            fi
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Autenticar en Docker Hub
         uses: docker/login-action@v4
         with:
@@ -61,5 +106,12 @@ jobs:
           context: .
           push: true
           tags: |
-            netandsystem/brink-warehouse-catalog:${{ github.sha }}
+            netandsystem/brink-warehouse-catalog:${{ steps.version.outputs.value }}
             netandsystem/brink-warehouse-catalog:latest
+            netandsystem/brink-warehouse-catalog:${{ github.sha }}
+      - name: Publicar etiqueta Git
+        if: steps.git_tag.outputs.exists == 'false'
+        shell: bash
+        env:
+          IMAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: git push origin "${GITHUB_SHA}:refs/tags/v${IMAGE_VERSION}"
