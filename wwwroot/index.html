@@ -905,6 +905,177 @@
       color: var(--gray-900);
       line-height: 1.45;
     }
+
+    /* ===== INSTALL PWA BOTTOM SHEET ===== */
+    .install-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.24s ease;
+      z-index: 40;
+    }
+
+    .install-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .install-sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      margin: 0 auto;
+      max-width: 480px;
+      background: #ffffff;
+      border-radius: 22px 22px 0 0;
+      box-shadow: 0 -10px 35px rgba(15, 23, 42, 0.22);
+      padding: 10px 20px calc(22px + env(safe-area-inset-bottom, 0px));
+      transform: translateY(105%);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 50;
+    }
+
+    .install-sheet.open {
+      transform: translateY(0);
+    }
+
+    .install-sheet-handle {
+      width: 40px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--slate-200);
+      margin: 0 auto 14px;
+    }
+
+    .install-sheet-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .install-sheet-icon {
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--brink-400) 0%, var(--brink-700) 100%);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 22px;
+      box-shadow: 0 6px 14px rgba(205, 33, 23, 0.28);
+      flex-shrink: 0;
+    }
+
+    .install-sheet-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--slate-900);
+      line-height: 1.25;
+    }
+
+    .install-sheet-domain {
+      font-size: 12.5px;
+      color: var(--slate-500);
+      margin-top: 2px;
+    }
+
+    .install-ios-steps {
+      background: var(--slate-50);
+      border: 1px solid var(--slate-200);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      color: var(--slate-700);
+    }
+
+    .install-ios-steps.visible {
+      display: flex;
+    }
+
+    .install-ios-step {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .install-step-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: var(--brink-400);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .install-sheet-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .install-btn-secondary {
+      flex: 1;
+      border: 1px solid var(--slate-200);
+      background: #ffffff;
+      color: var(--slate-700);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .install-btn-primary {
+      flex: 1.4;
+      border: 0;
+      background: linear-gradient(135deg, var(--brink-400) 0%, var(--brink-700) 100%);
+      color: #ffffff;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(205, 33, 23, 0.25);
+    }
+
+    .install-toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      transform: translate(-50%, 16px);
+      background: var(--slate-900);
+      color: #f8fafc;
+      padding: 11px 16px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      z-index: 60;
+      max-width: calc(100vw - 32px);
+      text-align: center;
+    }
+
+    .install-toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
   </style>
 </head>
 <body>
@@ -1052,6 +1223,38 @@
     <button class="modal-close" type="button" id="closeImage" aria-label="Cerrar imagen">✕</button>
     <img id="fullscreenImg" alt="">
   </dialog>
+
+  <!-- INSTALL PWA BOTTOM SHEET -->
+  <div id="installBackdrop" class="install-backdrop" onclick="dismissInstallSheet(true)"></div>
+  <div id="installSheet" class="install-sheet" role="dialog" aria-modal="true" aria-labelledby="installSheetTitle" aria-hidden="true">
+    <div class="install-sheet-handle"></div>
+    <div class="install-sheet-head">
+      <div class="install-sheet-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M4 5h4v5.5h8V5h4v14h-4v-5H8v5H4V5z" fill="#ffffff" />
+        </svg>
+      </div>
+      <div>
+        <div id="installSheetTitle" class="install-sheet-title">Instalar Brink Despacho</div>
+        <div id="installSheetDomain" class="install-sheet-domain"></div>
+      </div>
+    </div>
+    <div id="installIosSteps" class="install-ios-steps">
+      <div class="install-ios-step">
+        <span class="install-step-num">1</span>
+        <span>Toca el botón <strong>Compartir</strong> en la barra de Safari.</span>
+      </div>
+      <div class="install-ios-step">
+        <span class="install-step-num">2</span>
+        <span>Elige <strong>“Agregar a pantalla de inicio”</strong>.</span>
+      </div>
+    </div>
+    <div class="install-sheet-actions">
+      <button class="install-btn-secondary" type="button" onclick="dismissInstallSheet(true)">Ahora no</button>
+      <button id="installSheetPrimary" class="install-btn-primary" type="button" onclick="triggerNativeInstall()">Instalar aplicación</button>
+    </div>
+  </div>
+  <div id="installToast" class="install-toast" role="status" aria-live="polite"></div>
 
   <template id="listTemplate">
     <div class="dense-list">
@@ -1408,29 +1611,94 @@
 
     let deferredInstallPrompt = null;
 
+    const INSTALL_DISMISSED_KEY = "brink_install_dismissed";
+    const isIosSafari = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    let installSheetTimer = null;
+
     function toggleInstallButtons(show) {
       document.getElementById("btnInstallHeader").classList.toggle("visible", show);
+    }
+
+    function showInstallToast(message) {
+      const toast = document.getElementById("installToast");
+      toast.textContent = message;
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 3500);
+    }
+
+    function openInstallSheet() {
+      if (isStandalone) return;
+      if (dialog.open || imageDialog.open) return;
+      document.getElementById("installSheetDomain").textContent = window.location.host;
+      const iosMode = isIosSafari && !deferredInstallPrompt;
+      document.getElementById("installIosSteps").classList.toggle("visible", iosMode);
+      document.getElementById("installSheetPrimary").style.display = iosMode ? "none" : "block";
+      document.getElementById("installBackdrop").classList.add("open");
+      const sheet = document.getElementById("installSheet");
+      sheet.classList.add("open");
+      sheet.setAttribute("aria-hidden", "false");
+    }
+
+    function dismissInstallSheet(permanent) {
+      if (installSheetTimer) {
+        clearTimeout(installSheetTimer);
+        installSheetTimer = null;
+      }
+      document.getElementById("installBackdrop").classList.remove("open");
+      const sheet = document.getElementById("installSheet");
+      sheet.classList.remove("open");
+      sheet.setAttribute("aria-hidden", "true");
+      if (permanent) {
+        try { localStorage.setItem(INSTALL_DISMISSED_KEY, "1"); } catch {}
+      }
+    }
+
+    function scheduleInstallSheet() {
+      if (isStandalone) return;
+      try {
+        if (localStorage.getItem(INSTALL_DISMISSED_KEY) === "1") return;
+      } catch {}
+      if (installSheetTimer) clearTimeout(installSheetTimer);
+      installSheetTimer = setTimeout(openInstallSheet, 1500);
     }
 
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
       toggleInstallButtons(true);
+      scheduleInstallSheet();
     });
 
     window.addEventListener("appinstalled", () => {
       deferredInstallPrompt = null;
+      dismissInstallSheet(false);
       toggleInstallButtons(false);
+      showInstallToast("✓ La aplicación se agregó correctamente a la pantalla de inicio.");
     });
 
-    async function installPwa() {
+    async function triggerNativeInstall() {
       if (!deferredInstallPrompt) return;
+      dismissInstallSheet(false);
       deferredInstallPrompt.prompt();
       const { outcome } = await deferredInstallPrompt.userChoice;
       if (outcome === "accepted") {
         deferredInstallPrompt = null;
         toggleInstallButtons(false);
       }
+    }
+
+    async function installPwa() {
+      if (deferredInstallPrompt) {
+        await triggerNativeInstall();
+      } else if (isIosSafari && !isStandalone) {
+        openInstallSheet();
+      }
+    }
+
+    if (isIosSafari && !isStandalone) {
+      toggleInstallButtons(true);
+      scheduleInstallSheet();
     }
 
     updateSyncLabel();
