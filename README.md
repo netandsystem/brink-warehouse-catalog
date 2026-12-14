@@ -40,7 +40,7 @@ El job `warehouse-catalog-images` en `brink-workflows` lee el mapa SKU → archi
 
 ### Despliegue en `brink-infra`
 
-El stack `brink-warehouse-catalog` en `brink-infra` incluye la plantilla `env.example` con las variables anteriores y las variables de Docker Compose (`BRINK_CATALOG_IMAGE`, `BRINK_CATALOG_LAN_IP`, `BRINK_CATALOG_HTTPS_PORT`, `BRINK_CATALOG_CERTIFICATE`, `BRINK_WAREHOUSE_STORAGE_ROOT` y `BRINK_WAREHOUSE_IMAGES_SUBDIR`).
+El stack `brink-warehouse-catalog` en `brink-infra` incluye la plantilla `env.example` con las variables anteriores y las variables de Docker Compose (`BRINK_CATALOG_LAN_IP`, `BRINK_CATALOG_HTTPS_PORT`, `BRINK_CATALOG_CERTIFICATE`, `BRINK_WAREHOUSE_STORAGE_ROOT` y `BRINK_WAREHOUSE_IMAGES_SUBDIR`).
 
 ## Prueba del almacenamiento compartido
 
