@@ -1,12 +1,103 @@
 # Catálogo de despacho de Herramientas Brink
 
-PWA interna de solo lectura para almacén y despacho. Conserva el diseño de lista densa del prototipo y abre directamente en el catálogo, con búsqueda por código o descripción y zoom en las fotos.
+PWA interna para consulta de almacén y despacho, con edición de ubicaciones para supervisores. Conserva el diseño de lista densa del prototipo y abre directamente en el catálogo, con búsqueda por código o descripción y zoom en las fotos.
+
+## Estructura del repositorio
+
+```text
+Program.cs                         Arranque, servicios y rutas de la aplicación
+Brink.WarehouseCatalog.csproj       Proyecto ASP.NET Core
+Features/
+  Catalog/                         Consulta de productos y existencias en Saint
+  Locations/                       Consulta, edición masiva e historial de ubicaciones
+  Supervisors/                     Acceso, sesiones y comandos de supervisión
+Infrastructure/
+  Images/                          Lectura y resolución de imágenes
+  Persistence/                     Contexto EF Core de la base local
+    Migrations/                    Migraciones SQL Server y snapshot del modelo
+wwwroot/
+  index.html                       Entrada del catálogo
+  supervisor.html                  Entrada del panel de supervisión
+  supervisor/                      Estilos y scripts del panel
+  icons/                           Iconos de la PWA
+  manifest.webmanifest, sw.js       Manifiesto y service worker
+tests/Brink.WarehouseCatalog.Tests/
+  Catalog/, Images/, Locations/    Pruebas de cada función
+  Persistence/, Supervisors/       Pruebas de migraciones y acceso
+  Fixtures/                        Esquema y datos SQL de prueba
+docs/                              Deudas técnicas y propuesta de seguridad
+.github/workflows/                 Validación y publicación
+Dockerfile, compose.images-test.yml  Imagen y prueba del volumen de imágenes
+Properties/                        Perfiles de ejecución local
+```
+
+Ejecuta los comandos de desarrollo, pruebas y migraciones desde la raíz. El punto de entrada y el proyecto principal están en la raíz. Las migraciones nuevas de `WarehouseDb` van en `Infrastructure/Persistence/Migrations`.
 
 ## Datos
 
-El servidor ASP.NET Core consulta Saint en cada búsqueda. Toma el código y la descripción de `dbo.SAPROD` y la cantidad de `dbo.SAEXIS.Existen` para el depósito `01`. El catálogo muestra productos activos, conserva cantidades negativas y fraccionarias, y muestra cero cuando el producto activo carece de fila en ese depósito.
+El servidor ASP.NET Core consulta Saint en cada búsqueda. Toma el código, `Descrip` y `Descrip2` de `dbo.SAPROD`, la existencia de `dbo.SAEXIS.Existen` para el depósito `01` y las cantidades por empaque y bulto de `dbo.SAPROD_01.Cant` y `CantB`. El indicador `SAPROD_01.disponible` señala si la venta debe hacerse en múltiplos del empaque. La búsqueda incluye ambas descripciones. El empaque tiene valor predeterminado y mínimo de 1. Para un bulto sin dato se muestra `—`. El catálogo muestra productos activos, conserva cantidades negativas y fraccionarias, y muestra cero cuando el producto activo carece de fila en ese depósito.
 
 El job `warehouse-catalog-images` en `brink-workflows` lee el mapa SKU → archivo de NopCommerce cada hora. Guarda en el volumen compartido los archivos que faltan y publica el mapa a las fotos que ya están disponibles. ASP.NET Core sirve esas fotos desde el mismo origen de la PWA.
+
+
+## Ubicaciones y supervisores
+
+La aplicación guarda una ubicación por SKU del depósito `01`, junto con el historial de cambios, en una base independiente de SQL Server. Saint aporta el catálogo en modo de solo lectura. El equipo de almacén puede consultar desde la LAN. Para editar, los supervisores entran con su cédula y la contraseña compartida. El panel requiere HTTPS por defecto.
+
+Durante el registro inicial, una cédula nueva se habilita al ingresar con la contraseña. La ventana termina cuando se registran 20 cédulas distintas, vence un mes calendario desde la activación o el operador la cierra manualmente. Una baja conserva la cédula y el historial, y el cupo utilizado. Después del cierre, las altas y bajas se manejan en el servidor. La sesión dura hasta 8 horas desde el ingreso y puede cerrarse manualmente. Cambiar la contraseña invalida las sesiones abiertas.
+
+La auditoría registra la cédula declarada, la fecha y los valores anteriores y nuevos. Cualquier persona que conozca la contraseña compartida puede declarar una cédula habilitada. El plan para verificar identidades individuales está en [SEGURIDAD_MEDIANO_PLAZO.md](docs/SEGURIDAD_MEDIANO_PLAZO.md).
+
+### Preparar SQL Server
+
+1. Crear la base `BrinkWarehouseCatalog` en el SQL Server local y configurar `ConnectionStrings__Warehouse` con una cuenta de ejecución con permisos de lectura y escritura de datos. Usar `Connect Timeout=3` para limitar el tiempo de espera si SQL Server está inaccesible.
+2. Configurar `ConnectionStrings__WarehouseMigrations` con una cuenta que tenga permisos para aplicar cambios de esquema **en esa misma base**. Si se omite, se usa la conexión de `Warehouse`, que necesitará esos permisos.
+3. Al iniciar el servicio o un comando de supervisores, EF Core aplica las migraciones pendientes antes de continuar. Si falla una migración, el proceso termina con error. Si no se configura `Warehouse`, el catálogo funciona con las ubicaciones temporalmente no disponibles.
+4. Programar respaldos diarios con una copia fuera del servidor y probar una restauración antes de iniciar el levantamiento. Durante la carga inicial, tomar un respaldo adicional al terminar cada jornada.
+
+La conexión de migraciones y la conexión de ejecución deben apuntar a la misma base. En producción, suministra ambas mediante el mecanismo de secretos del servidor.
+### Usar temporalmente HTTP por IP en la LAN
+
+Para editar desde dispositivos sin DNS, configura `Supervisor__AllowHttp=true` y abre `http://IP_DEL_SERVIDOR/supervisor.html` desde las subredes autorizadas en `Lan__AllowedNetworks`. En un despliegue sin certificado, Kestrel debe escuchar por HTTP. Si usas el Compose de referencia, quita el montaje obligatorio del PFX del despliegue HTTP y configura `ASPNETCORE_URLS=http://+:8080;http://127.0.0.1:8081`, conservando la publicación del puerto HTTP.
+
+Por HTTP, la contraseña y la sesión circulan sin cifrado. Usa esta opción temporal únicamente en una LAN de confianza. Cuando esté habilitado HTTPS, elimina `Supervisor__AllowHttp` y abre el panel mediante el dominio del certificado.
+
+### Comandos de supervisores
+
+Ejecuta estos comandos desde la raíz del repositorio en PowerShell. El perfil `Local Saint` carga la configuración local de desarrollo, incluida la conexión a la base de ubicaciones.
+
+| Comando | Función |
+| --- | --- |
+| `dotnet run --launch-profile "Local Saint" -- supervisors help` | Muestra la ayuda de los comandos. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors set-password` | Establece o cambia la contraseña compartida. La pide dos veces sin mostrarla y requiere al menos 12 caracteres. Cambiarla invalida las sesiones abiertas. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors list` | Lista las cédulas registradas y su estado. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors add 12345678` | Registra y habilita manualmente una cédula nueva. Sustituye el número por la cédula correspondiente. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors disable 12345678` | Deshabilita una cédula registrada e invalida sus sesiones. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors enable 12345678` | Vuelve a habilitar una cédula deshabilitada. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors close-enrollment` | Cierra definitivamente el registro automático inicial. Las altas posteriores se hacen con `add`. |
+
+Al establecer la contraseña por primera vez comienza la ventana de registro automático. Una cédula nueva puede registrarse al iniciar sesión con esa contraseña hasta completar 20 cédulas distintas o un mes calendario, lo que ocurra primero. El cierre manual termina esa ventana antes. Cambiar la contraseña no la reinicia. El límite cuenta las cédulas deshabilitadas y las agregadas manualmente.
+
+Para administrar un contenedor Docker Compose en ejecución, usa `docker compose exec` desde la carpeta del stack. Por ejemplo:
+
+```bash
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors help
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors set-password
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors list
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors add 12345678
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors disable 12345678
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors enable 12345678
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors close-enrollment
+```
+
+`set-password` necesita una terminal interactiva. Los comandos utilizan la conexión de ubicaciones configurada para el entorno y aplican primero las migraciones pendientes. Ejecuta las operaciones administrativas desde una consola accesible al operador responsable.
+
+En **Editar ubicaciones**, busque por SKU o descripción. Toque un producto, edite su pasillo, casilla y nivel y pulse **Guardar**. Para quitar una ubicación, deje los tres campos vacíos y guarde.
+
+- **Edición masiva** permite seleccionar productos en varias páginas y asignarles valores comunes. Los campos vacíos conservan su valor para cada producto.
+- **Importar Excel** acepta un archivo `.xlsx` de hasta 3 MB o filas pegadas desde Excel. Descargue la plantilla y use la primera hoja con los encabezados **SKU, Pasillo, Casilla, Nivel**. Aplique formato **Texto** para conservar ceros iniciales. Para quitar una ubicación, deje los tres campos vacíos. Cada lote admite hasta 500 SKU distintos. Corrija los errores indicados antes de pulsar **Importar**.
+- **Deshacer** revierte el último guardado de la página mientras siga abierta. El guardado y su reversión quedan en el historial. Si otro supervisor modificó alguna de esas ubicaciones después del guardado, se rechaza la reversión completa.
+
 
 ## Ejecución
 
@@ -20,7 +111,7 @@ El job `warehouse-catalog-images` en `brink-workflows` lee el mapa SKU → archi
 
 | Variable | Obligatoria | Valor por defecto | Descripción |
 | --- | --- | --- | --- |
-| `ConnectionStrings__Saint` | Sí | — | Cadena de conexión a SQL Server de Saint (requiere lectura en `dbo.SAPROD` y `dbo.SAEXIS`). |
+| `ConnectionStrings__Saint` | Sí | — | Cadena de conexión a SQL Server de Saint (requiere lectura en `dbo.SAPROD`, `dbo.SAEXIS` y `dbo.SAPROD_01`). |
 | `WarehouseImages__Directory` | No | `warehouse-images` | Ruta (absoluta o relativa al directorio de contenido) con `images-map.json` y la carpeta `images/`. |
 | `Lan__AllowedNetworks` | No | `""` | Subredes CIDR autorizadas separadas por comas, además de loopback. Si está vacía, solo se permite loopback. |
 | `SENTRY_DSN` | No | — | DSN de Sentry para reportar errores (también acepta `Sentry__Dsn`). |
@@ -38,6 +129,11 @@ El job `warehouse-catalog-images` en `brink-workflows` lee el mapa SKU → archi
 | `BRINK_WORKFLOWS_TEST_IMAGE` | No | `brink-workflows:codex-warehouse-smoke` | Imagen usada por el servicio `check` en `compose.images-test.yml`. |
 | `WAREHOUSE_TEST_SAINT_CONNECTION` | No | — | Cadena de conexión a una base SQL Server aislada preparada con `saint-fixture.sql`; si no se define, la prueba de integración se omite. |
 
+### Contraseña para pruebas
+
+```  
+22W664PGwzOy
+```
 ### Despliegue en `brink-infra`
 
 El stack `brink-warehouse-catalog` en `brink-infra` incluye la plantilla `env.example` con las variables anteriores y las variables de Docker Compose (`BRINK_CATALOG_LAN_IP`, `BRINK_CATALOG_HTTPS_PORT`, `BRINK_CATALOG_CERTIFICATE`, `BRINK_WAREHOUSE_STORAGE_ROOT` y `BRINK_WAREHOUSE_IMAGES_SUBDIR`).
@@ -48,7 +144,7 @@ Construye la imagen de `brink-workflows` con la etiqueta `brink-workflows:codex-
 
 ## Pruebas automatizadas
 
-Ejecuta `dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj`. Las pruebas de imágenes no requieren servicios externos. La prueba de integración de Saint se omite salvo que se configure `WAREHOUSE_TEST_SAINT_CONNECTION` apuntando a una base de datos aislada preparada con `tests/Brink.WarehouseCatalog.Tests/saint-fixture.sql`. El fixture crea tablas y datos de prueba y debe ejecutarse únicamente en una base vacía destinada a pruebas.
+Ejecuta `dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj`. Las pruebas de imágenes no requieren servicios externos. La prueba de integración de Saint se omite salvo que se configure `WAREHOUSE_TEST_SAINT_CONNECTION` apuntando a una base de datos aislada preparada con `tests/Brink.WarehouseCatalog.Tests/Fixtures/saint-fixture.sql`. El fixture crea tablas y datos de prueba y debe ejecutarse únicamente en una base vacía destinada a pruebas.
 
 ## Observabilidad
 
@@ -72,3 +168,4 @@ En desarrollo, ASP.NET Core carga automáticamente `appsettings.Development.json
 ```
 
 Ejecuta `dotnet run --launch-profile "Local Saint"` y utiliza la IP del equipo para acceder desde la LAN. Cambia la subred y la ruta según tu entorno. Las variables de entorno del perfil o de la sesión tienen prioridad sobre este archivo; no guardes contraseñas en él sin protegerlas.
+Las opciones para pasillo, casilla y nivel se configuran en `wwwroot/supervisor/location-options.js`. Los valores existentes fuera de esas listas se conservan hasta que se cambien.

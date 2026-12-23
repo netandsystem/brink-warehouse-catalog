@@ -1,0 +1,31 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Xunit;
+
+namespace Brink.WarehouseCatalog.Tests;
+
+public sealed class WarehouseMigrationTests
+{
+    // Objetivo: comprobar que la base local tiene una migración completa y reproducible.
+    [Fact]
+    public void LocalMigrationBuildsAllTablesAndMatchesTheRuntimeModel()
+    {
+        // 1. Preparar: configurar un SQL Server ficticio para generar SQL sin abrir la conexión.
+        using var db = new WarehouseDb(new DbContextOptionsBuilder<WarehouseDb>()
+            .UseSqlServer("Server=unused;Database=WarehouseFixture;Integrated Security=True").Options);
+
+        // 2. Ejecutar: generar el SQL idempotente y comparar el modelo con el snapshot.
+        var sql = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+        var pendingChanges = db.Database.HasPendingModelChanges();
+
+        // 3. Verificar: el esquema nuevo incluye acceso, ubicaciones y auditoría sin depender de Saint.
+        Assert.Single(db.Database.GetMigrations());
+        Assert.False(pendingChanges);
+        Assert.Contains("rowversion", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SAPROD", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SAEXIS", sql, StringComparison.OrdinalIgnoreCase);
+        foreach (var entity in db.Model.GetEntityTypes())
+            Assert.Contains($"CREATE TABLE [{entity.GetTableName()}]", sql, StringComparison.Ordinal);
+    }
+}

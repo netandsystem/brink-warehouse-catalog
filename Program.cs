@@ -3,9 +3,11 @@ using Serilog;
 using Brink.WarehouseCatalog;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using IpNetwork = System.Net.IPNetwork;
 
-var builder = WebApplication.CreateBuilder(args);
+var isSupervisorCommand = args.Length > 0 && args[0] == "supervisors";
+var builder = WebApplication.CreateBuilder(isSupervisorCommand ? [] : args);
 if (!string.IsNullOrWhiteSpace(builder.Configuration["SENTRY_DSN"] ?? builder.Configuration["Sentry:Dsn"]))
     builder.WebHost.UseSentry();
 builder.Services.AddSerilog((services, logger) => logger
@@ -14,8 +16,16 @@ builder.Services.AddSerilog((services, logger) => logger
     .Enrich.FromLogContext()
     .WriteTo.Console());
 var connectionString = builder.Configuration.GetConnectionString("Saint");
-if (string.IsNullOrWhiteSpace(connectionString))
+if (!isSupervisorCommand && string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("ConnectionStrings:Saint es obligatorio.");
+
+var warehouseConnection = builder.Configuration.GetConnectionString("Warehouse");
+var warehouseConfigured = !string.IsNullOrWhiteSpace(warehouseConnection);
+builder.Services.AddDbContext<WarehouseDb>(options =>
+    options.UseSqlServer(warehouseConnection, sql => sql.CommandTimeout(5)));
+builder.Services.AddScoped<Locations>();
+var allowSupervisorHttp = builder.Configuration.GetValue<bool>("Supervisor:AllowHttp");
+SupervisorEndpoints.AddSupervisorAccess(builder.Services, allowSupervisorHttp);
 
 var refreshSeconds = builder.Configuration.GetValue<int?>("Catalog:RefreshIntervalSeconds") ?? 30;
 if (refreshSeconds is < 5 or > 3600)
@@ -28,9 +38,48 @@ var allowedNetworks = (builder.Configuration["Lan:AllowedNetworks"] ?? "")
     .Select(IpNetwork.Parse)
     .ToArray();
 
-builder.Services.AddSingleton(new SaintCatalog(connectionString, images));
+if (!isSupervisorCommand)
+    builder.Services.AddSingleton(new SaintCatalog(connectionString!, images));
 
 var app = builder.Build();
+if (warehouseConfigured)
+{
+    var migrationConnection = builder.Configuration.GetConnectionString("WarehouseMigrations");
+    if (!string.IsNullOrWhiteSpace(migrationConnection))
+    {
+        var runtimeTarget = new SqlConnectionStringBuilder(warehouseConnection);
+        var migrationTarget = new SqlConnectionStringBuilder(migrationConnection);
+        if (!string.Equals(runtimeTarget.DataSource, migrationTarget.DataSource, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(runtimeTarget.InitialCatalog, migrationTarget.InitialCatalog, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Las conexiones Warehouse y WarehouseMigrations deben apuntar al mismo servidor y base de datos.");
+    }
+    var migrationOptions = new DbContextOptionsBuilder<WarehouseDb>()
+        .UseSqlServer(string.IsNullOrWhiteSpace(migrationConnection) ? warehouseConnection : migrationConnection,
+            sql => sql.CommandTimeout(120))
+        .Options;
+    try
+    {
+        await using var migrationDb = new WarehouseDb(migrationOptions);
+        await migrationDb.Database.MigrateAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogCritical(ex, "No se pudieron aplicar las migraciones de la base de ubicaciones.");
+        throw;
+    }
+}
+if (isSupervisorCommand)
+{
+    if (!warehouseConfigured)
+    {
+        Console.Error.WriteLine("Configure ConnectionStrings__Warehouse para administrar supervisores.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    Environment.ExitCode = await SupervisorAdmin.RunAsync(app.Services, args[1..]);
+    return;
+}
 app.Use(async (context, next) =>
 {
     var remote = context.Connection.RemoteIpAddress;
@@ -44,6 +93,24 @@ app.Use(async (context, next) =>
     }
 
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    var supervisorApi = context.Request.Path.StartsWithSegments("/api/supervisor");
+    if (supervisorApi || context.Request.Path.Equals("/supervisor.html", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!context.Request.IsHttps && !allowSupervisorHttp)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsync("El acceso de supervisores requiere HTTPS.");
+            return;
+        }
+
+        if (supervisorApi && !warehouseConfigured)
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+    }
+
     await next();
 });
 
@@ -55,8 +122,14 @@ app.MapGet("/health", (HttpContext context) =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+SupervisorEndpoints.MapSupervisorAccess(app);
+app.MapLocationEndpoints();
 
-app.MapGet("/api/catalog", async (string? q, int? page, SaintCatalog catalog, HttpContext context,
+app.MapGet("/api/catalog", async (string? q, int? page, SaintCatalog catalog, Locations locations, HttpContext context,
     ILogger<Program> logger, CancellationToken cancellationToken) =>
 {
     context.Response.Headers.CacheControl = "no-store";
@@ -67,7 +140,10 @@ app.MapGet("/api/catalog", async (string? q, int? page, SaintCatalog catalog, Ht
 
     try
     {
-        return Results.Ok(await catalog.SearchAsync(q, pageNumber, cancellationToken));
+        var result = await catalog.SearchAsync(q, pageNumber, cancellationToken);
+        return Results.Ok(warehouseConfigured
+            ? await locations.EnrichAsync(result, cancellationToken)
+            : result with { LocationsAvailable = false });
     }
     catch (SqlException ex)
     {
