@@ -360,3 +360,59 @@ dialog p, dialog label, dialog summary { font-size: 14px; }
   display: block;
   color: var(--muted);
 }
+
+.location-select { position: relative; }
+.location-select input { padding-right: 36px; }
+.location-toggle {
+  position: absolute;
+  right: 0;
+  top: 5px;
+  width: 40px;
+  height: 44px;
+  padding: 10px;
+  border: 0;
+  background: transparent;
+  color: #526174;
+  cursor: pointer;
+}
+.location-toggle svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.location-options {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  max-height: min(240px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #aab5c2;
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 6px 16px #0002;
+}
+.location-options [role=option] {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 500;
+}
+.location-options [role=option]:hover,
+.location-options [role=option].active { background: #f1f5f9; }
+.location-options [aria-selected=true] {
+  color: #99231d;
+  font-weight: 700;
+}
+.location-no-results { padding: 12px; }
+
+.product-list { overflow: visible; }
+.product-row:focus-within { position: relative; z-index: 4; }

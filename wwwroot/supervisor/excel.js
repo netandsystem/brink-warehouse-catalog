@@ -96,6 +96,14 @@ function parseLocationRows(entries, requireHeader) {
   return rows.map(({ cells, number }) => {
     const [sku, aisle, bin, level] = cells;
     const filled = [aisle, bin, level].filter(Boolean).length;
+    const invalidOption = [
+      ["Pasillo", aisle, locationOptions.aisle],
+      ["Casilla", bin, locationOptions.bin],
+      ["Nivel", level, locationOptions.level]
+    ].find(([, value, options]) => value && !options.includes(value));
+    if (invalidOption) {
+      throw new Error(`Fila ${number}: ${invalidOption[0].toLowerCase()} debe ser un número del 1 al 50.`);
+    }
     if (!sku || cells.length !== 4 || sku.length > 80 || (filled !== 0 && filled !== 3) || cells.slice(1).some(cell => cell.length > 32)) {
       throw new Error(`Fila ${number}: indica un SKU y completa los tres campos de ubicación o déjalos todos vacíos.`);
     }

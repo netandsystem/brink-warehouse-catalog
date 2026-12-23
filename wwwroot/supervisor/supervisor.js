@@ -230,20 +230,123 @@
       const label = document.createElement("label");
       const input = document.createElement("input");
       input.name = key;
+      input.id = `location-input-${key}`;
+      label.htmlFor = input.id;
       input.maxLength = 32;
       input.autocomplete = "off";
       input.value = batch ? "" : products[0][key] ?? "";
-      input.setAttribute("list", `location-options-${key}`);
       input.setAttribute("inputmode", "numeric");
-      const list = document.createElement("datalist");
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-autocomplete", "list");
+      input.setAttribute("aria-expanded", "false");
+      input.setAttribute("aria-controls", `location-options-${key}`);
+      const wrapper = document.createElement("div");
+      wrapper.className = "location-select";
+      const toggle = button("Mostrar opciones", "location-toggle");
+      toggle.setAttribute("aria-label", `Mostrar opciones de ${caption.toLowerCase()}`);
+      toggle.setAttribute("tabindex", "-1");
+      toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+      const list = document.createElement("div");
       list.id = `location-options-${key}`;
-      for (const value of locationOptions[key]) {
-        const option = document.createElement("option");
-        option.value = value;
-        list.append(option);
+      list.className = "location-options";
+      list.setAttribute("role", "listbox");
+      list.setAttribute("aria-label", `Opciones de ${caption.toLowerCase()}`);
+      list.hidden = true;
+      let activeIndex = -1;
+      let matches = [];
+      let showingAll = false;
+
+      function closeList() {
+        list.hidden = true;
+        input.setAttribute("aria-expanded", "false");
+        input.removeAttribute("aria-activedescendant");
+        activeIndex = -1;
       }
-      label.append(caption, input, list);
-      inputs.append(label);
+
+      function renderList() {
+        matches = locationOptions[key].filter(value => showingAll || value.includes(input.value.trim()));
+        list.replaceChildren();
+        if (!matches.length) {
+          const empty = document.createElement("p");
+          empty.className = "location-no-results";
+          empty.textContent = "Sin resultados";
+          list.append(empty);
+        }
+        matches.forEach((value, index) => {
+          const option = document.createElement("div");
+          option.id = `${list.id}-${index}`;
+          option.setAttribute("role", "option");
+          option.setAttribute("aria-selected", String(value === input.value));
+          option.textContent = value;
+          option.addEventListener("pointerdown", event => {
+            event.preventDefault();
+            choose(value);
+          });
+          list.append(option);
+        });
+      }
+
+      function openList(all = false) {
+        for (const other of form.querySelectorAll(".location-options:not([hidden])")) {
+          if (other !== list) other.dispatchEvent(new Event("closeoptions"));
+        }
+        showingAll = all;
+        activeIndex = -1;
+        renderList();
+        list.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+      }
+
+      function choose(value) {
+        input.value = value;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        closeList();
+        input.focus({ preventScroll: true });
+      }
+
+      list.addEventListener("closeoptions", closeList);
+      input.addEventListener("input", () => openList(false));
+      input.addEventListener("click", () => { if (list.hidden) openList(true); });
+      input.addEventListener("blur", event => {
+        if (!wrapper.contains(event.relatedTarget)) closeList();
+      });
+      toggle.addEventListener("click", () => {
+        if (list.hidden) {
+          input.focus({ preventScroll: true });
+          openList(true);
+        } else {
+          closeList();
+          input.focus({ preventScroll: true });
+        }
+      });
+      input.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !list.hidden) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeList();
+          return;
+        }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          if (list.hidden) openList(true);
+          if (!matches.length) return;
+          activeIndex = Math.max(0, Math.min(matches.length - 1,
+            activeIndex + (event.key === "ArrowDown" ? 1 : -1)));
+          const active = list.children[activeIndex];
+          input.setAttribute("aria-activedescendant", active.id);
+          for (const option of list.children) option.classList.remove("active");
+          active.classList.add("active");
+          active.scrollIntoView({ block: "nearest" });
+        } else if (event.key === "Enter" && !list.hidden && activeIndex >= 0) {
+          event.preventDefault();
+          choose(matches[activeIndex]);
+        } else if (event.key === "Tab") closeList();
+      });
+      wrapper.append(input, toggle, list);
+      label.textContent = caption;
+      const field = document.createElement("div");
+      field.append(label, wrapper);
+      inputs.append(field);
     }
     const feedback = document.createElement("p");
     feedback.className = "form-feedback";
@@ -284,7 +387,7 @@
         return;
       }
       const rows = products.map(product => locationInput(product.sku, Object.fromEntries(fields.map(([key]) => [
-        key, batch ? values[key] || product[key] || "" : values[key]
+        key, batch ? (values[key] || product[key] || "") : values[key]
       ])), product.version));
       const incomplete = rows.find(row => {
         const filled = fields.filter(([key]) => row[key]).length;
