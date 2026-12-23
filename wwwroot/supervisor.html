@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#cd2117">
   <title>Ubicaciones · Brink Despacho</title>
   <link rel="stylesheet" href="/supervisor/supervisor.css">
+  <script src="/supervisor/excel.js" defer></script>
   <script src="/supervisor/supervisor.js" defer></script>
 </head>
 <body>
@@ -27,37 +28,53 @@
     </section>
 
     <section id="workspace" hidden>
-      <div class="heading"><div><h1>Ubicaciones del depósito 01</h1><p>Una ubicación por SKU. Los cambios se revisan antes de guardarse.</p></div><div class="session"><span id="sessionCedula"></span><button id="logoutButton" class="secondary">Salir</button></div></div>
-      <section class="panel tools" aria-label="Buscar productos">
-        <label class="search-label" for="query">Buscar SKU o descripción</label><input id="query" type="search" autocomplete="off" maxlength="80" placeholder="Código o descripción">
+      <div class="heading">
+        <div><h1>Ubicaciones</h1><p>Depósito 01</p></div>
+        <div class="session"><span id="sessionCedula"></span><button id="logoutButton" class="secondary">Salir</button></div>
+      </div>
+      <div class="workspace-actions">
+        <button id="batchMode" class="secondary" aria-pressed="false">Edición masiva</button>
+        <button id="openExcel" class="secondary excel-action">Importar Excel</button>
+      </div>
+      <div class="tools">
+        <input id="query" type="search" autocomplete="off" maxlength="80" aria-label="Buscar por SKU o descripción" placeholder="Buscar por SKU o descripción">
         <label class="check"><input id="missingOnly" type="checkbox"> Solo sin ubicación</label>
-      </section>
-      <p id="status" class="status" role="status" aria-live="polite"></p>
-      <section class="panel table-panel" aria-label="Productos">
-        <div class="table-scroll"><table><thead><tr><th>Selección</th><th>SKU</th><th>Descripción</th><th>Pasillo</th><th>Casilla</th><th>Nivel</th><th>Acción</th></tr></thead><tbody id="productRows"></tbody></table></div>
+      </div>
+      <section class="panel product-list" aria-label="Productos">
+        <div class="list-heading">
+          <p id="status" class="status" role="status"></p>
+          <label id="selectPageLabel" class="check" hidden><input id="selectPage" type="checkbox"> Seleccionar visibles</label>
+        </div>
+        <div id="productRows"></div>
         <div class="pager"><span id="pageInfo"></span><div><button id="prevPage" class="secondary">Anterior</button><button id="nextPage" class="secondary">Siguiente</button></div></div>
       </section>
-
-      <section class="panel editor">
-        <h2>Edición masiva</h2>
-        <form id="selectionForm" class="selection-form">
-          <p id="selectionCount" aria-live="polite">0 productos seleccionados</p>
-          <p>Completa los campos que quieres cambiar para toda la selección.</p>
-          <div class="location-fields">
-            <label>Pasillo<input id="batchAisle" maxlength="32"></label>
-            <label>Casilla<input id="batchBin" maxlength="32"></label>
-            <label>Nivel<input id="batchLevel" maxlength="32"></label>
-          </div>
-          <button id="queueSelection" class="secondary" type="submit" disabled>Añadir selección a revisión</button>
-        </form>
-        <label for="bulkInput">Filas para revisar</label>
-        <p id="bulkHelp">Puedes pegar cuatro columnas de Excel en el orden SKU, pasillo, casilla y nivel. Conserva las tres columnas vacías al quitar una ubicación.</p>
-        <textarea id="bulkInput" rows="5" spellcheck="false" aria-describedby="bulkHelp"></textarea>
-        <div class="actions"><button id="previewButton" class="secondary">Validar cambios</button><button id="applyButton" class="primary" disabled>Aplicar cambios</button></div>
-        <div id="preview" class="preview" aria-live="polite"></div>
-      </section>
-      <section class="panel history"><h2>Historial reciente</h2><div id="historyRows" class="history-list"></div></section>
+      <details class="history"><summary>Historial de cambios</summary><div id="historyRows" class="history-list"></div></details>
+      <div id="selectionBar" class="selection-bar" hidden>
+        <strong id="selectionCount" aria-live="polite"></strong>
+        <button id="openBatch" class="primary">Asignar ubicación</button>
+      </div>
+      <div id="notice" class="notice" role="region" aria-label="Última operación" hidden>
+        <span id="noticeText" role="status"></span>
+        <button id="undoButton" class="secondary">Deshacer</button>
+        <button id="dismissNotice" class="secondary" aria-label="Cerrar aviso">Cerrar</button>
+      </div>
     </section>
+    <dialog id="locationDialog" aria-labelledby="dialogTitle">
+      <div class="dialog-heading"><h2 id="dialogTitle"></h2><button id="closeDialog" class="secondary" aria-label="Cerrar ventana">Cerrar</button></div>
+      <div id="dialogContent"></div>
+    </dialog>
+    <template id="excelTemplate">
+      <p>Usa la primera hoja de un archivo .xlsx con una fila por producto y estos encabezados.</p>
+      <table class="excel-example"><thead><tr><th>SKU</th><th>Pasillo</th><th>Casilla</th><th>Nivel</th></tr></thead>
+        <tbody><tr><td>10021</td><td>A</td><td>04</td><td>2</td></tr><tr><td>10032</td><td>B</td><td>12</td><td>1</td></tr></tbody></table>
+      <p>Usa formato Texto para conservar ceros como en «04». Admite hasta 500 SKU sin repetir. Para quitar una ubicación, deja en blanco pasillo, casilla y nivel.</p>
+      <a class="template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>Descargar plantilla Excel</a>
+      <label>Archivo de Excel<input id="excelFile" type="file" accept=".xlsx"></label>
+      <details><summary>O pegar filas desde Excel</summary><label for="excelPaste">Filas de Excel</label><textarea id="excelPaste" rows="4" spellcheck="false" placeholder="Pega las cuatro columnas aquí"></textarea></details>
+      <p id="excelStatus" role="status"></p>
+      <ul id="excelErrors" class="excel-errors" hidden></ul>
+      <button id="importButton" class="primary" disabled>Importar</button>
+    </template>
   </main>
 </body>
 </html>

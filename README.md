@@ -92,7 +92,11 @@ docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors close-enro
 
 `set-password` necesita una terminal interactiva. Los comandos utilizan la conexión de ubicaciones configurada para el entorno y aplican primero las migraciones pendientes. Ejecuta las operaciones administrativas desde una consola accesible al operador responsable.
 
-En el panel **Editar ubicaciones**, busque por SKU o descripción, filtre los productos sin ubicación y seleccione varias filas para asignarles una misma ubicación. Para asignaciones distintas, pegue cuatro columnas desde Excel en el orden **SKU, pasillo, casilla, nivel**. La vista previa indica qué cambios se aplicarán antes de confirmar.
+En **Editar ubicaciones**, busque por SKU o descripción. Toque un producto, edite su pasillo, casilla y nivel y pulse **Guardar**. Para quitar una ubicación, deje los tres campos vacíos y guarde.
+
+- **Edición masiva** permite seleccionar productos en varias páginas y asignarles valores comunes. Los campos vacíos conservan su valor para cada producto.
+- **Importar Excel** acepta un archivo `.xlsx` de hasta 3 MB o filas pegadas desde Excel. Descargue la plantilla y use la primera hoja con los encabezados **SKU, Pasillo, Casilla, Nivel**. Aplique formato **Texto** para conservar ceros iniciales. Para quitar una ubicación, deje los tres campos vacíos. Cada lote admite hasta 500 SKU distintos. Corrija los errores indicados antes de pulsar **Importar**.
+- **Deshacer** revierte el último guardado de la página mientras siga abierta. El guardado y su reversión quedan en el historial. Si otro supervisor modificó alguna de esas ubicaciones después del guardado, se rechaza la reversión completa.
 
 
 ## Ejecución

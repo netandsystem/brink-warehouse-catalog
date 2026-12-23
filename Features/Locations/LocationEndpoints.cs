@@ -111,31 +111,60 @@ internal static class LocationEndpoints
         if (string.IsNullOrWhiteSpace(actor)) return Results.Forbid();
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            // An undo that restores a deleted row must also verify its last audit entry.
+            var restoresDeleted = parsed.Any(x => x.Row.ExpectedDeletionId.HasValue);
+            await using var transaction = restoresDeleted
+                ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
+                : await db.Database.BeginTransactionAsync(cancellationToken);
+            var undo = new List<(string Sku, LocationValues? Old, ProductLocation? Saved, LocationChange Audit)>();
             var successCount = 0;
             var skus = seen.ToArray();
             var current = await db.Locations.Where(x => skus.Contains(x.Sku))
                 .ToDictionaryAsync(x => x.Sku, StringComparer.OrdinalIgnoreCase, cancellationToken);
+            var deletedSkus = parsed.Where(x => x.Row.ExpectedDeletionId.HasValue).Select(x => x.Row.Sku!).ToArray();
+            var latestChanges = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            if (deletedSkus.Length > 0)
+                latestChanges = await db.LocationChanges.Where(x => deletedSkus.Contains(x.Sku)).GroupBy(x => x.Sku)
+                    .Select(group => new { Sku = group.Key, Id = group.Max(x => x.Id) })
+                    .ToDictionaryAsync(x => x.Sku, x => x.Id, StringComparer.OrdinalIgnoreCase, cancellationToken);
             foreach (var (input, after, version) in parsed)
             {
                 var sku = input.Sku!.Trim();
                 current.TryGetValue(sku, out var before);
                 if (before is null && version is not null || before is not null && (version is null || !before.Version.SequenceEqual(version)))
                     return Results.Conflict(new { error = "La ubicación cambió desde la vista previa.", sku });
+                if (input.ExpectedDeletionId is long deletionId)
+                {
+                    if (before is not null || !latestChanges.TryGetValue(sku, out var lastChange) || lastChange != deletionId)
+                        return Results.Conflict(new { error = "La ubicación cambió desde que se guardó.", sku });
+                }
                 if (before is null && after is null) continue;
                 if (before is not null && Equal(before, after)) continue;
                 var old = Values(before);
-                if (after is null) db.Locations.Remove(before!);
-                else if (before is null) db.Locations.Add(new ProductLocation { Sku = sku, Aisle = after.Aisle, Bin = after.Bin, Level = after.Level });
+                ProductLocation? saved = before;
+                if (after is null)
+                {
+                    db.Locations.Remove(before!);
+                    saved = null;
+                }
+                else if (before is null)
+                {
+                    saved = new ProductLocation { Sku = sku, Aisle = after.Aisle, Bin = after.Bin, Level = after.Level };
+                    db.Locations.Add(saved);
+                }
                 else { before.Aisle = after.Aisle; before.Bin = after.Bin; before.Level = after.Level; }
-                db.LocationChanges.Add(new LocationChange { Sku = sku, ChangedBy = actor, ChangedAtUtc = DateTime.UtcNow,
+                var audit = new LocationChange { Sku = sku, ChangedBy = actor, ChangedAtUtc = DateTime.UtcNow,
                     BeforeAisle = old?.Aisle, BeforeBin = old?.Bin, BeforeLevel = old?.Level,
-                    AfterAisle = after?.Aisle, AfterBin = after?.Bin, AfterLevel = after?.Level });
+                    AfterAisle = after?.Aisle, AfterBin = after?.Bin, AfterLevel = after?.Level };
+                db.LocationChanges.Add(audit);
+                undo.Add((sku, old, saved, audit));
                 successCount++;
             }
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return Results.Ok(new { successCount });
+            var undoRows = undo.Select(x => new LocationInput(x.Sku, x.Old?.Aisle, x.Old?.Bin, x.Old?.Level,
+                x.Saved is null ? null : Convert.ToBase64String(x.Saved.Version), x.Saved is null ? x.Audit.Id : null));
+            return Results.Ok(new { successCount, undoRows });
         }
         catch (DbUpdateConcurrencyException) { return Results.Conflict(new { error = "La ubicación cambió desde la vista previa." }); }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { return Results.Conflict(new { error = "La ubicación cambió desde la vista previa." }); }
@@ -169,7 +198,7 @@ internal static class LocationEndpoints
     private static bool Equal(ProductLocation? x, LocationValues? y) => x is null ? y is null : y is not null && x.Aisle == y.Aisle && x.Bin == y.Bin && x.Level == y.Level;
 
     internal sealed record LocationBatchRequest(List<LocationInput?>? Rows);
-    internal sealed record LocationInput(string? Sku, string? Aisle, string? Bin, string? Level, string? ExpectedVersion = null);
+    internal sealed record LocationInput(string? Sku, string? Aisle, string? Bin, string? Level, string? ExpectedVersion = null, long? ExpectedDeletionId = null);
     internal sealed record LocationValues(string Aisle, string Bin, string Level);
     internal sealed record LocationPreviewRow(string Sku, LocationValues? Before, LocationValues? After, string? Error, bool Changed, string? ExpectedVersion);
     internal sealed record LocationRow(string Sku, string Description, string? Aisle, string? Bin, string? Level, string? Version);

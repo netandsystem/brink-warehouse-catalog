@@ -9,7 +9,6 @@
   let searchTimer;
   let productsRequest = 0;
   const selection = new Map();
-  let reviewedRows = [];
 
   const setStatus = (message, isError = false) => {
     const status = $("status");
@@ -28,37 +27,137 @@
     }
     return response;
   };
-  const resetWorkspace = () => {
+  const fields = [["aisle", "Pasillo"], ["bin", "Casilla"], ["level", "Nivel"]];
+  const formatLocation = (value) => value?.aisle ? `Pasillo ${value.aisle}, casilla ${value.bin}, nivel ${value.level}` : "Sin ubicación";
+  const dialog = $("locationDialog");
+  let visible = [];
+  let batchMode = false;
+  let undoRows = [];
+  let saving = false;
+  let sessionGeneration = 0;
+
+  function resetWorkspace() {
     productsRequest++;
+    sessionGeneration++;
+    clearTimeout(searchTimer);
+    selection.clear();
+    visible = [];
+    batchMode = false;
+    undoRows = [];
+    dialog.close();
+    $("notice").hidden = true;
     $("sessionCedula").textContent = "";
-    $("bulkInput").value = "";
     $("productRows").replaceChildren();
     $("historyRows").replaceChildren();
-    selection.clear();
     updateSelection();
-    clearPreview();
-  };
-  const showExpired = () => {
+  }
+
+  function showExpired() {
     resetWorkspace();
     loginPanel.hidden = true;
     workspace.hidden = true;
     expiredPanel.hidden = false;
     csrfToken = "";
-  };
-  const formatLocation = (value) => value ? `Pasillo ${value.aisle}, casilla ${value.bin}, nivel ${value.level}` : "Sin ubicación";
-  const setCell = (row, label, content) => {
-    const cell = document.createElement("td");
-    cell.dataset.label = label;
-    if (content instanceof Node) cell.append(content); else cell.textContent = content ?? "";
-    row.append(cell);
-    return cell;
-  };
+  }
 
-  const loadProducts = async (page = currentPage) => {
+  function button(text, className = "secondary", type = "button") {
+    const result = document.createElement("button");
+    result.type = type;
+    result.className = className;
+    result.textContent = text;
+    return result;
+  }
+
+  function productTitle(product) {
+    const title = document.createElement("span");
+    const sku = document.createElement("small");
+    sku.className = "sku";
+    sku.textContent = `SKU ${product.sku}`;
+    title.append(sku, product.description || product.sku);
+    return title;
+  }
+
+  function updateSelection() {
+    $("selectionBar").hidden = !batchMode;
+    $("selectPageLabel").hidden = !batchMode || !visible.length;
+    $("batchMode").setAttribute("aria-pressed", String(batchMode));
+    $("batchMode").textContent = batchMode ? "Cancelar selección" : "Edición masiva";
+    $("openExcel").hidden = batchMode;
+    $("selectionCount").textContent = selection.size === 1 ? "1 producto seleccionado" : `${selection.size} productos seleccionados`;
+    $("openBatch").disabled = !selection.size;
+    $("selectPage").checked = !!visible.length && visible.every(product => selection.has(product.sku));
+    $("selectPage").indeterminate = !$("selectPage").checked && visible.some(product => selection.has(product.sku));
+  }
+
+  function productButton(product, container) {
+    const row = button("", "product-button");
+    row.append(productTitle(product));
+    const route = document.createElement("span");
+    route.className = "route";
+    if (product.aisle) {
+      for (const [key, label] of fields) {
+        const value = document.createElement("span");
+        const caption = document.createElement("small");
+        caption.textContent = label;
+        const text = document.createElement("strong");
+        text.textContent = product[key];
+        value.append(caption, text);
+        route.append(value);
+      }
+    } else {
+      route.classList.add("unassigned");
+      route.textContent = "Sin ubicación";
+    }
+    const action = document.createElement("span");
+    action.className = "row-action";
+    row.append(route, action);
+    const updateButton = () => {
+      const selected = selection.has(product.sku);
+      action.textContent = batchMode ? (selected ? "✓ Seleccionado" : "Seleccionar") : "Editar";
+      if (batchMode) row.setAttribute("aria-pressed", String(selected));
+      row.setAttribute("aria-label", `${action.textContent} SKU ${product.sku}, ${product.description || ""}. ${formatLocation(product)}`);
+    };
+    updateButton();
+    row.onclick = () => {
+      if (saving) return;
+      if (batchMode) {
+        if (selection.has(product.sku)) selection.delete(product.sku);
+        else if (selection.size === 500) {
+          setStatus("Puedes seleccionar hasta 500 productos por lote.", true);
+          return;
+        } else selection.set(product.sku, product);
+        updateButton();
+        updateSelection();
+        return;
+      }
+      const openEditor = $("productRows").querySelector("form");
+      if (openEditor) openEditor.closest(".product-row").querySelector(".product-button").hidden = false;
+      openEditor?.remove();
+      row.hidden = true;
+      const form = makeEditor([product]);
+      container.append(form);
+      form.querySelector("input").focus();
+    };
+    return row;
+  }
+
+  function renderProducts() {
+    const rows = visible.map(product => {
+      const container = document.createElement("div");
+      container.className = "product-row";
+      container.append(productButton(product, container));
+      return container;
+    });
+    $("productRows").replaceChildren(...rows);
+    updateSelection();
+  }
+
+  async function loadProducts(page = currentPage) {
     const requestId = ++productsRequest;
-    setStatus("Cargando productos…");
     const params = new URLSearchParams({ q: $("query").value.trim(), page: String(page) });
     if ($("missingOnly").checked) params.set("missing", "true");
+    $("prevPage").disabled = $("nextPage").disabled = true;
+    setStatus("Cargando productos…");
     try {
       const response = await request("/api/supervisor/locations?" + params);
       if (!response.ok) throw new Error("load");
@@ -66,159 +165,247 @@
       if (requestId !== productsRequest) return;
       currentPage = result.page ?? page;
       hasMore = Boolean(result.hasMore);
-      const body = $("productRows");
-      body.replaceChildren();
+      visible = result.locationsAvailable === false ? [] : result.rows || [];
+      for (const product of visible) {
+        if (selection.has(product.sku)) selection.set(product.sku, product);
+      }
+      renderProducts();
+      $("pageInfo").textContent = `Página ${currentPage}`;
       if (result.locationsAvailable === false) {
-        $("prevPage").disabled = true;
-        $("nextPage").disabled = true;
         setStatus("Las ubicaciones no están disponibles. Vuelve a intentar.", true);
         return;
       }
-      for (const product of result.rows || []) {
-        const row = document.createElement("tr");
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = selection.has(product.sku);
-        if (checkbox.checked) selection.set(product.sku, product);
-        checkbox.setAttribute("aria-label", `Seleccionar ${product.sku}`);
-        checkbox.addEventListener("change", () => {
-          if (checkbox.checked) selection.set(product.sku, product);
-          else selection.delete(product.sku);
-          updateSelection();
-        });
-        setCell(row, "Selección", checkbox);
-        setCell(row, "SKU", product.sku);
-        setCell(row, "Descripción", product.description || "");
-        const fields = { aisle: "Pasillo", bin: "Casilla", level: "Nivel" };
-        for (const [field, label] of Object.entries(fields)) {
-          const input = document.createElement("input");
-          input.setAttribute("aria-label", `${product.sku} ${label}`);
-          input.maxLength = 32;
-          input.value = product[field] ?? "";
-          setCell(row, label, input);
-        }
-        const add = document.createElement("button");
-        add.type = "button";
-        add.className = "secondary";
-        add.textContent = "Añadir a revisión";
-        add.addEventListener("click", () => {
-          const [aisle, bin, level] = [...row.querySelectorAll("input:not([type=checkbox])")].map((input) => input.value.trim());
-          queueRows([{ sku: product.sku, aisle, bin, level }]);
-        });
-        setCell(row, "Acción", add);
-        body.append(row);
-      }
-      $("pageInfo").textContent = `Página ${currentPage}`;
       $("prevPage").disabled = currentPage <= 1;
       $("nextPage").disabled = !hasMore;
-      setStatus(result.rows?.length ? `${result.rows.length} productos cargados.`
-        : hasMore ? "Esta página no tiene coincidencias. Hay más páginas disponibles." : "No se encontraron productos.");
+      setStatus(visible.length ? `${visible.length} ${visible.length === 1 ? "producto" : "productos"}`
+        : hasMore ? "Sin coincidencias en esta página. Hay más páginas disponibles." : "No se encontraron productos.");
     } catch (error) {
-      if (requestId === productsRequest && error.message !== "session")
-        setStatus("No se pudieron cargar los productos. Intenta de nuevo.", true);
+      if (requestId !== productsRequest || error.message === "session") return;
+      setStatus("No se pudieron cargar los productos. Intenta de nuevo.", true);
+      $("prevPage").disabled = currentPage <= 1;
+      $("nextPage").disabled = !hasMore;
     }
-  };
+  }
 
-  const parseRows = () => {
-    const lines = $("bulkInput").value.split(/\r?\n/).filter((line) => line.trim());
-    const rows = lines.map((line) => line.split("\t").map((cell) => cell.trim()));
-    if (rows.some((row) => row.length !== 4 || !row[0])) throw new Error("Cada fila debe tener un SKU y cuatro columnas en total.");
-    return rows.map(([sku, aisle, bin, level]) => ({ sku, aisle, bin, level }));
-  };
-  const clearPreview = () => {
-    reviewedRows = [];
-    $("preview").replaceChildren();
-    $("applyButton").disabled = true;
-  };
-  const updateSelection = () => {
-    $("selectionCount").textContent = `${selection.size} productos seleccionados`;
-    $("queueSelection").disabled = selection.size === 0;
-  };
-  const queueRows = (rows) => {
-    try {
-      const current = parseRows();
-      const updated = new Set(rows.map((row) => row.sku.toUpperCase()));
-      $("bulkInput").value = [...current.filter((row) => !updated.has(row.sku.toUpperCase())), ...rows]
-        .map((row) => [row.sku, row.aisle, row.bin, row.level].join("\t")).join("\n");
-      clearPreview();
-      $("bulkInput").focus();
-    } catch (error) {
-      setStatus(error.message, true);
+  const locationInput = (sku, values, version) => ({ sku, ...values, expectedVersion: version ?? null });
+
+  function makeEditor(products, batch = false) {
+    const form = document.createElement("form");
+    form.className = "location-editor";
+    if (batch) {
+      const help = document.createElement("p");
+      help.textContent = "Deja en blanco los campos que quieras conservar. Si un producto no tiene ubicación, completa los tres campos.";
+      form.append(help);
+    } else form.append(productTitle(products[0]));
+
+    const inputs = document.createElement("div");
+    inputs.className = "location-fields";
+    for (const [key, caption] of fields) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.name = key;
+      input.maxLength = 32;
+      input.autocomplete = "off";
+      input.value = batch ? "" : products[0][key] ?? "";
+      label.append(caption, input);
+      inputs.append(label);
     }
-  };
-  const previewChanges = async () => {
-    clearPreview();
-    const original = $("bulkInput").value;
-    let rows;
-    try { rows = parseRows(); }
-    catch (error) { setStatus(error.message, true); return; }
-    if (!rows.length || rows.length > 500) {
-      setStatus("Incluye entre 1 y 500 filas con SKU por lote.", true);
-      return;
-    }
-    setStatus("Validando ubicaciones…");
-    try {
-      const response = await request("/api/supervisor/locations/preview", { method: "POST", body: JSON.stringify({ rows }) });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok && !Array.isArray(result.rows)) throw new Error("preview");
-      if ($("bulkInput").value !== original) return;
-      reviewedRows = result.rows || [];
-      renderPreview(reviewedRows);
-      const errors = reviewedRows.some((row) => row.error);
-      const changes = reviewedRows.filter((row) => row.changed).length;
-      $("applyButton").disabled = errors || changes === 0;
-      setStatus(errors ? "Corrige los errores antes de aplicar." : `${changes} cambios listos para aplicar.`, errors);
-    } catch (error) {
-      if (error.message !== "session") setStatus("No se pudo validar. Revisa la sesión y vuelve a intentar.", true);
-    }
-  };
-  const renderPreview = (rows) => {
-    const table = document.createElement("table");
-    const head = document.createElement("thead");
-    const headerRow = document.createElement("tr");
-    for (const title of ["SKU", "Antes", "Después", "Resultado"]) {
-      const cell = document.createElement("th"); cell.textContent = title; headerRow.append(cell);
-    }
-    head.append(headerRow); table.append(head);
-    const body = document.createElement("tbody");
-    for (const item of rows) {
-      const row = document.createElement("tr");
-      for (const value of [item.sku, formatLocation(item.before), formatLocation(item.after), item.error || (item.changed ? "Cambiar" : "Sin cambios")]) {
-        const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+    const feedback = document.createElement("p");
+    feedback.className = "form-feedback";
+    feedback.setAttribute("role", "status");
+    const actions = document.createElement("div");
+    actions.className = "form-actions";
+    const cancel = button("Cancelar");
+    const save = button(batch ? `Guardar en ${products.length}` : "Guardar", "primary", "submit");
+    actions.append(cancel, save);
+    form.append(inputs, feedback, actions);
+    const close = () => {
+      if (saving) return;
+      if (batch) dialog.close();
+      else {
+        const rowButton = form.previousElementSibling;
+        form.remove();
+        rowButton.hidden = false;
+        rowButton.focus();
       }
-      row.lastElementChild.className = item.error ? "bad" : "good";
-      body.append(row);
-    }
-    table.append(body); $("preview").replaceChildren(table);
-  };
-  const applyChanges = async () => {
-    if (!reviewedRows.length || $("applyButton").disabled) return;
-    const rows = reviewedRows.filter((row) => row.changed).map((row) => ({
-      sku: row.sku,
-      aisle: row.after?.aisle ?? "",
-      bin: row.after?.bin ?? "",
-      level: row.after?.level ?? "",
-      expectedVersion: row.expectedVersion
-    }));
-    if (!rows.length) { setStatus("No hay cambios pendientes."); return; }
-    $("applyButton").disabled = true;
-    setStatus("Guardando cambios…");
+    };
+    cancel.onclick = close;
+    form.onkeydown = event => {
+      if (event.key === "Escape" && !batch) close();
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (saving) return;
+      const values = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+      if (batch && !Object.values(values).some(Boolean)) {
+        feedback.textContent = "Completa al menos un campo.";
+        return;
+      }
+      const rows = products.map(product => locationInput(product.sku, Object.fromEntries(fields.map(([key]) => [
+        key, batch ? values[key] || product[key] || "" : values[key]
+      ])), product.version));
+      const incomplete = rows.find(row => {
+        const filled = fields.filter(([key]) => row[key]).length;
+        return filled !== 3 && (batch || filled !== 0);
+      });
+      if (incomplete) {
+        feedback.textContent = `Completa pasillo, casilla y nivel del SKU ${incomplete.sku}.`;
+        return;
+      }
+      if (!batch && !products[0].aisle && fields.every(([key]) => !values[key])) {
+        feedback.textContent = "El producto ya está sin ubicación.";
+        return;
+      }
+      await saveLocations(rows, feedback, save, "save");
+    };
+    return form;
+  }
+
+  async function saveLocations(rows, feedback, control, operation) {
+    if (saving) return;
+    saving = true;
+    const generation = sessionGeneration;
+    control.disabled = true;
+    feedback.textContent = operation === "undo" ? "Deshaciendo…" : "Guardando…";
     try {
       const response = await request("/api/supervisor/locations/apply", { method: "POST", body: JSON.stringify({ rows }) });
       const result = await response.json().catch(() => ({}));
-      if (response.status === 409) throw new Error("stale");
-      if (!response.ok) throw new Error("apply");
-      $("bulkInput").value = "";
-      $("preview").replaceChildren();
-      reviewedRows = [];
+      if (generation !== sessionGeneration) return;
+      if (response.status === 409) {
+        if (operation === "undo") {
+          undoRows = [];
+          feedback.textContent = "No se pudo deshacer. Al menos una ubicación cambió después del guardado.";
+        } else feedback.textContent = "Al menos una ubicación cambió. Cancela y vuelve a cargar para editarla.";
+        if (operation === "undo") await Promise.all([loadProducts(), loadHistory()]);
+        return;
+      }
+      if (!response.ok) throw new Error(result.error || "No se pudieron guardar los cambios. Vuelve a intentar.");
+      if (result.successCount) undoRows = operation === "undo" ? [] : result.undoRows ?? [];
+      const count = result.successCount;
+      $("noticeText").textContent = operation === "undo" ? "Cambios deshechos."
+        : count ? (count === 1 ? "Ubicación guardada." : `${count} ubicaciones guardadas.`) : "No hubo cambios.";
+      $("notice").hidden = false;
+      dialog.close();
       selection.clear();
+      batchMode = false;
       updateSelection();
-      await Promise.all([loadProducts(currentPage), loadHistory()]);
-      setStatus(`${result.successCount ?? rows.length} cambios guardados.`);
+      await Promise.all([loadProducts(), loadHistory()]);
+      if (generation !== sessionGeneration) return;
+      const target = visible.findIndex(product => product.sku === rows[0].sku);
+      ($("productRows").children[target]?.querySelector("button") ?? $("query")).focus({ preventScroll: true });
     } catch (error) {
-      if (error.message === "stale") setStatus("La ubicación cambió desde la revisión. Vuelve a validar las filas.", true);
-      else if (error.message !== "session") setStatus("No se pudieron guardar los cambios. Valida de nuevo antes de reintentar.", true);
+      if (generation === sessionGeneration && error.message !== "session") feedback.textContent = error.message;
+    } finally {
+      saving = false;
+      control.disabled = false;
+      $("undoButton").hidden = !undoRows.length;
     }
+  }
+
+  function showDialog(title, content) {
+    $("dialogTitle").textContent = title;
+    $("dialogContent").replaceChildren(content);
+    dialog.showModal();
+  }
+
+  $("batchMode").onclick = () => {
+    if (saving) return;
+    batchMode = !batchMode;
+    selection.clear();
+    renderProducts();
+  };
+  $("selectPage").onchange = () => {
+    const checked = $("selectPage").checked;
+    const newCount = selection.size + visible.filter(product => !selection.has(product.sku)).length;
+    if (checked && newCount > 500) {
+      setStatus("Puedes seleccionar hasta 500 productos por lote.", true);
+    } else {
+      for (const product of visible) {
+        if (checked) selection.set(product.sku, product);
+        else selection.delete(product.sku);
+      }
+    }
+    renderProducts();
+  };
+  $("openBatch").onclick = () => {
+    const products = [...selection.values()];
+    if (saving || !products.length) return;
+    const title = products.length === 1 ? "Asignar a 1 producto" : `Asignar a ${products.length} productos`;
+    showDialog(title, makeEditor(products, true));
+  };
+  $("closeDialog").onclick = () => { if (!saving) dialog.close(); };
+  dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
+  $("undoButton").onclick = () => {
+    if (undoRows.length) saveLocations(undoRows, $("noticeText"), $("undoButton"), "undo");
+  };
+  $("dismissNotice").onclick = () => {
+    if (!saving) $("notice").hidden = true;
+  };
+
+  $("openExcel").onclick = () => {
+    if (saving) return;
+    showDialog("Importar Excel", $("excelTemplate").content.cloneNode(true));
+    const file = $("excelFile");
+    const paste = $("excelPaste");
+    const feedback = $("excelStatus");
+    const errors = $("excelErrors");
+    const submit = $("importButton");
+    let rows = [];
+    let revision = 0;
+    const resetImport = () => {
+      rows = [];
+      errors.replaceChildren();
+      errors.hidden = true;
+      submit.disabled = true;
+    };
+    async function prepare(read, requireHeader) {
+      const attempt = ++revision;
+      resetImport();
+      feedback.textContent = "Validando filas…";
+      const current = () => attempt === revision && dialog.open && file.isConnected;
+      try {
+        const entries = await read();
+        if (!current()) return;
+        const inputs = parseLocationRows(entries, requireHeader);
+        const response = await request("/api/supervisor/locations/preview", {
+          method: "POST", body: JSON.stringify({ rows: inputs })
+        });
+        if (!response.ok) throw new Error("No se pudieron validar los SKU. Vuelve a intentar.");
+        const result = await response.json();
+        if (!current()) return;
+        const invalid = result.rows.filter(row => row.error);
+        for (const row of invalid) {
+          const item = document.createElement("li");
+          item.textContent = `SKU ${row.sku} — ${row.error}`;
+          errors.append(item);
+        }
+        if (invalid.length) {
+          errors.hidden = false;
+          feedback.textContent = "Corrige las filas indicadas y vuelve a cargarlas.";
+          return;
+        }
+        rows = result.rows.filter(row => row.changed).map(row => locationInput(row.sku, row.after, row.expectedVersion));
+        submit.disabled = !rows.length;
+        feedback.textContent = rows.length ? `${rows.length} ${rows.length === 1 ? "ubicación se actualizará" : "ubicaciones se actualizarán"}.` : "El archivo no contiene cambios.";
+      } catch (error) {
+        if (current()) feedback.textContent = error.message;
+      }
+    }
+    file.onchange = () => {
+      if (saving) return;
+      paste.value = "";
+      prepare(() => readLocationWorkbook(file.files[0]), true);
+    };
+    paste.oninput = () => {
+      if (saving) return;
+      file.value = "";
+      prepare(() => paste.value.split(/\r?\n/).map(line => line.split("\t")), false);
+    };
+    submit.onclick = async () => {
+      file.disabled = paste.disabled = true;
+      try { await saveLocations(rows, feedback, submit, "import"); }
+      finally { file.disabled = paste.disabled = false; }
+    };
   };
 
   const loadHistory = async () => {
@@ -287,6 +474,7 @@
     } finally { submit.disabled = false; }
   });
   $("logoutButton").addEventListener("click", async () => {
+    if (saving) return;
     try {
       const response = await request("/api/supervisor/logout", { method: "POST" });
       if (!response.ok) throw new Error("logout");
@@ -303,26 +491,12 @@
     await loadSession();
     if (!loginPanel.hidden) $("cedula").focus();
   });
-  $("selectionForm").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const [aisle, bin, level] = ["batchAisle", "batchBin", "batchLevel"].map((id) => $(id).value.trim());
-    if (!aisle && !bin && !level) {
-      setStatus("Completa al menos un campo para modificar la selección.", true);
-      return;
-    }
-    queueRows([...selection.values()].map((product) => ({
-      sku: product.sku,
-      aisle: aisle || product.aisle || "",
-      bin: bin || product.bin || "",
-      level: level || product.level || ""
-    })));
-  });
-  $("previewButton").addEventListener("click", previewChanges);
-  $("applyButton").addEventListener("click", applyChanges);
-  $("prevPage").addEventListener("click", () => { if (currentPage > 1) loadProducts(currentPage - 1); });
-  $("nextPage").addEventListener("click", () => { if (hasMore) loadProducts(currentPage + 1); });
-  $("query").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadProducts(1), 250); });
-  $("missingOnly").addEventListener("change", () => loadProducts(1));
-  $("bulkInput").addEventListener("input", clearPreview);
+  $("prevPage").onclick = () => { if (!saving && currentPage > 1) loadProducts(currentPage - 1); };
+  $("nextPage").onclick = () => { if (!saving && hasMore) loadProducts(currentPage + 1); };
+  $("query").oninput = () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { if (!saving) loadProducts(1); }, 250);
+  };
+  $("missingOnly").onchange = () => { if (!saving) loadProducts(1); };
   loadSession();
 })();
