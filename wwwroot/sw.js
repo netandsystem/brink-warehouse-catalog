@@ -1,4 +1,4 @@
-const CACHE_NAME = "brink-warehouse-catalog-v16";
+const CACHE_NAME = "brink-warehouse-catalog-v17";
 const ASSETS = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 const sameApp = "brink-warehouse-catalog-";
 

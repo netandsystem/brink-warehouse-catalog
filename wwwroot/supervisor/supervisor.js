@@ -207,7 +207,16 @@
       input.maxLength = 32;
       input.autocomplete = "off";
       input.value = batch ? "" : products[0][key] ?? "";
-      label.append(caption, input);
+      input.setAttribute("list", `location-options-${key}`);
+      input.setAttribute("inputmode", "numeric");
+      const list = document.createElement("datalist");
+      list.id = `location-options-${key}`;
+      for (const value of locationOptions[key]) {
+        const option = document.createElement("option");
+        option.value = value;
+        list.append(option);
+      }
+      label.append(caption, input, list);
       inputs.append(label);
     }
     const feedback = document.createElement("p");
@@ -237,6 +246,13 @@
       event.preventDefault();
       if (saving) return;
       const values = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+      const invalid = fields.find(([key]) => values[key] &&
+        !locationOptions[key].includes(values[key]) &&
+        !(!batch && values[key] === (products[0][key] ?? "")));
+      if (invalid) {
+        feedback.textContent = `Selecciona una opción válida para ${invalid[1].toLowerCase()}.`;
+        return;
+      }
       if (batch && !Object.values(values).some(Boolean)) {
         feedback.textContent = "Completa al menos un campo.";
         return;

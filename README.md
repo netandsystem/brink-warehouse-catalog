@@ -168,3 +168,4 @@ En desarrollo, ASP.NET Core carga automáticamente `appsettings.Development.json
 ```
 
 Ejecuta `dotnet run --launch-profile "Local Saint"` y utiliza la IP del equipo para acceder desde la LAN. Cambia la subred y la ruta según tu entorno. Las variables de entorno del perfil o de la sesión tienen prioridad sobre este archivo; no guardes contraseñas en él sin protegerlas.
+Las opciones para pasillo, casilla y nivel se configuran en `wwwroot/supervisor/location-options.js`. Los valores existentes fuera de esas listas se conservan hasta que se cambien.

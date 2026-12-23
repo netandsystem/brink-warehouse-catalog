@@ -1552,9 +1552,9 @@
 
     const renderPackageCounts = (container, product) => {
       container.querySelector("[data-package]").textContent = quantityFormat.format(product.quantityPerPackage) + " UND/EMP";
-      container.querySelector("[data-bulk]").textContent = (product.quantityPerBulk == null
-        ? "—"
-        : quantityFormat.format(product.quantityPerBulk)) + " UND/BULT";
+      const bulk = container.querySelector("[data-bulk]");
+      bulk.hidden = product.quantityPerBulk == null || product.quantityPerBulk <= 0;
+      bulk.textContent = bulk.hidden ? "" : quantityFormat.format(product.quantityPerBulk) + " UND/BULT";
       container.querySelector("[data-required]").hidden = !product.requireBatchMultiples;
     };
 
