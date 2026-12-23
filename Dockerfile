@@ -2,8 +2,9 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY Brink.WarehouseCatalog.csproj .
 RUN dotnet restore
-COPY *.cs ./
-COPY Migrations/ ./Migrations/
+COPY Program.cs ./
+COPY Features/ ./Features/
+COPY Infrastructure/ ./Infrastructure/
 COPY wwwroot/ ./wwwroot/
 RUN dotnet publish --configuration Release --no-restore --output /out
 

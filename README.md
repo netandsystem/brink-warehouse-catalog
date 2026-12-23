@@ -2,6 +2,37 @@
 
 PWA interna para consulta de almacén y despacho, con edición de ubicaciones para supervisores. Conserva el diseño de lista densa del prototipo y abre directamente en el catálogo, con búsqueda por código o descripción y zoom en las fotos.
 
+## Estructura del repositorio
+
+```text
+Program.cs                         Arranque, servicios y rutas de la aplicación
+Brink.WarehouseCatalog.csproj       Proyecto ASP.NET Core
+Features/
+  Catalog/                         Consulta de productos y existencias en Saint
+  Locations/                       Consulta, edición masiva e historial de ubicaciones
+  Supervisors/                     Acceso, sesiones y comandos de supervisión
+Infrastructure/
+  Images/                          Lectura y resolución de imágenes
+  Persistence/                     Contexto EF Core de la base local
+    Migrations/                    Migraciones SQL Server y snapshot del modelo
+wwwroot/
+  index.html                       Entrada del catálogo
+  supervisor.html                  Entrada del panel de supervisión
+  supervisor/                      Estilos y scripts del panel
+  icons/                           Iconos de la PWA
+  manifest.webmanifest, sw.js       Manifiesto y service worker
+tests/Brink.WarehouseCatalog.Tests/
+  Catalog/, Images/, Locations/    Pruebas de cada función
+  Persistence/, Supervisors/       Pruebas de migraciones y acceso
+  Fixtures/                        Esquema y datos SQL de prueba
+docs/                              Deudas técnicas y propuesta de seguridad
+.github/workflows/                 Validación y publicación
+Dockerfile, compose.images-test.yml  Imagen y prueba del volumen de imágenes
+Properties/                        Perfiles de ejecución local
+```
+
+Ejecuta los comandos de desarrollo, pruebas y migraciones desde la raíz. El punto de entrada y el proyecto principal están en la raíz. Las migraciones nuevas de `WarehouseDb` van en `Infrastructure/Persistence/Migrations`.
+
 ## Datos
 
 El servidor ASP.NET Core consulta Saint en cada búsqueda. Toma el código, `Descrip` y `Descrip2` de `dbo.SAPROD`, la existencia de `dbo.SAEXIS.Existen` para el depósito `01` y las cantidades por empaque y bulto de `dbo.SAPROD_01.Cant` y `CantB`. La búsqueda incluye ambas descripciones. El empaque tiene valor predeterminado y mínimo de 1. Para un bulto sin dato se muestra `—`. El catálogo muestra productos activos, conserva cantidades negativas y fraccionarias, y muestra cero cuando el producto activo carece de fila en ese depósito.
@@ -15,7 +46,7 @@ La aplicación guarda una ubicación por SKU del depósito `01`, junto con el hi
 
 Durante el registro inicial, una cédula nueva se habilita al ingresar con la contraseña. La ventana termina cuando se registran 20 cédulas distintas, vence un mes calendario desde la activación o el operador la cierra manualmente. Una baja conserva la cédula y el historial, y el cupo utilizado. Después del cierre, las altas y bajas se manejan en el servidor. La sesión dura hasta 8 horas desde el ingreso y puede cerrarse manualmente. Cambiar la contraseña invalida las sesiones abiertas.
 
-La auditoría registra la cédula declarada, la fecha y los valores anteriores y nuevos. Cualquier persona que conozca la contraseña compartida puede declarar una cédula habilitada. El plan para verificar identidades individuales está en [SEGURIDAD_MEDIANO_PLAZO.md](SEGURIDAD_MEDIANO_PLAZO.md).
+La auditoría registra la cédula declarada, la fecha y los valores anteriores y nuevos. Cualquier persona que conozca la contraseña compartida puede declarar una cédula habilitada. El plan para verificar identidades individuales está en [SEGURIDAD_MEDIANO_PLAZO.md](docs/SEGURIDAD_MEDIANO_PLAZO.md).
 
 ### Preparar SQL Server
 
@@ -94,7 +125,7 @@ Construye la imagen de `brink-workflows` con la etiqueta `brink-workflows:codex-
 
 ## Pruebas automatizadas
 
-Ejecuta `dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj`. Las pruebas de imágenes no requieren servicios externos. La prueba de integración de Saint se omite salvo que se configure `WAREHOUSE_TEST_SAINT_CONNECTION` apuntando a una base de datos aislada preparada con `tests/Brink.WarehouseCatalog.Tests/saint-fixture.sql`. El fixture crea tablas y datos de prueba y debe ejecutarse únicamente en una base vacía destinada a pruebas.
+Ejecuta `dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj`. Las pruebas de imágenes no requieren servicios externos. La prueba de integración de Saint se omite salvo que se configure `WAREHOUSE_TEST_SAINT_CONNECTION` apuntando a una base de datos aislada preparada con `tests/Brink.WarehouseCatalog.Tests/Fixtures/saint-fixture.sql`. El fixture crea tablas y datos de prueba y debe ejecutarse únicamente en una base vacía destinada a pruebas.
 
 ## Observabilidad
 
