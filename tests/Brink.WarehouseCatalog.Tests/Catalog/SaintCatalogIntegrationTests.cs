@@ -22,6 +22,7 @@ public sealed class SaintCatalogIntegrationTests
                 Assert.Equal("Acero cromado", product.Description2);
                 Assert.Equal(4, product.QuantityPerPackage);
                 Assert.Equal(0, product.QuantityPerBulk);
+                Assert.True(product.RequireBatchMultiples);
                 Assert.Null(product.ImageUrl);
             },
             product =>
@@ -31,6 +32,7 @@ public sealed class SaintCatalogIntegrationTests
                 Assert.Null(product.Description2);
                 Assert.Equal(1, product.QuantityPerPackage);
                 Assert.Null(product.QuantityPerBulk);
+                Assert.False(product.RequireBatchMultiples);
             });
 
         var byCode = await catalog.SearchAsync("A01", 1, CancellationToken.None);

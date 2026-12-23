@@ -585,6 +585,20 @@
 
     .package-counts span {
       white-space: nowrap;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #f1f5f9;
+      color: #475569;
+      font-weight: 600;
+    }
+
+    .package-counts .package-required {
+      background: #fef3c7;
+      color: #78350f;
+    }
+
+    .package-counts [hidden] {
+      display: none;
     }
 
     .modal-body .package-counts {
@@ -1277,8 +1291,9 @@
         <div class="modal-description-secondary" id="modalDescription2" hidden></div>
       </div>
       <div class="package-counts" id="modalPackageCounts">
-        <span>Empaque <strong data-package></strong></span>
-        <span>Bulto <strong data-bulk></strong></span>
+        <span data-package></span>
+        <span data-bulk></span>
+        <span class="package-required" data-required hidden title="Venta en múltiplos del empaque">VTA/EMP</span>
       </div>
       <div class="product-location" id="modalLocation"></div>
     </div>
@@ -1499,10 +1514,11 @@
     viewport.addEventListener("click", () => openFullscreenImage(selectedProduct));
 
     const renderPackageCounts = (container, product) => {
-      container.querySelector("[data-package]").textContent = quantityFormat.format(product.quantityPerPackage);
-      container.querySelector("[data-bulk]").textContent = product.quantityPerBulk == null
+      container.querySelector("[data-package]").textContent = quantityFormat.format(product.quantityPerPackage) + " UND/EMP";
+      container.querySelector("[data-bulk]").textContent = (product.quantityPerBulk == null
         ? "—"
-        : quantityFormat.format(product.quantityPerBulk);
+        : quantityFormat.format(product.quantityPerBulk)) + " UND/BULT";
+      container.querySelector("[data-required]").hidden = !product.requireBatchMultiples;
     };
 
     const updateModalDetails = (product) => {

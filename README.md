@@ -35,7 +35,7 @@ Ejecuta los comandos de desarrollo, pruebas y migraciones desde la raíz. El pun
 
 ## Datos
 
-El servidor ASP.NET Core consulta Saint en cada búsqueda. Toma el código, `Descrip` y `Descrip2` de `dbo.SAPROD`, la existencia de `dbo.SAEXIS.Existen` para el depósito `01` y las cantidades por empaque y bulto de `dbo.SAPROD_01.Cant` y `CantB`. La búsqueda incluye ambas descripciones. El empaque tiene valor predeterminado y mínimo de 1. Para un bulto sin dato se muestra `—`. El catálogo muestra productos activos, conserva cantidades negativas y fraccionarias, y muestra cero cuando el producto activo carece de fila en ese depósito.
+El servidor ASP.NET Core consulta Saint en cada búsqueda. Toma el código, `Descrip` y `Descrip2` de `dbo.SAPROD`, la existencia de `dbo.SAEXIS.Existen` para el depósito `01` y las cantidades por empaque y bulto de `dbo.SAPROD_01.Cant` y `CantB`. El indicador `SAPROD_01.disponible` señala si la venta debe hacerse en múltiplos del empaque. La búsqueda incluye ambas descripciones. El empaque tiene valor predeterminado y mínimo de 1. Para un bulto sin dato se muestra `—`. El catálogo muestra productos activos, conserva cantidades negativas y fraccionarias, y muestra cero cuando el producto activo carece de fila en ese depósito.
 
 El job `warehouse-catalog-images` en `brink-workflows` lee el mapa SKU → archivo de NopCommerce cada hora. Guarda en el volumen compartido los archivos que faltan y publica el mapa a las fotos que ya están disponibles. ASP.NET Core sirve esas fotos desde el mismo origen de la PWA.
 
@@ -62,20 +62,35 @@ Para editar desde dispositivos sin DNS, configura `Supervisor__AllowHttp=true` y
 
 Por HTTP, la contraseña y la sesión circulan sin cifrado. Usa esta opción temporal únicamente en una LAN de confianza. Cuando esté habilitado HTTPS, elimina `Supervisor__AllowHttp` y abre el panel mediante el dominio del certificado.
 
-### Habilitar supervisores
+### Comandos de supervisores
 
-Con la migración aplicada, ejecute en el servidor:
+Ejecuta estos comandos desde la raíz del repositorio en PowerShell. El perfil `Local Saint` carga la configuración local de desarrollo, incluida la conexión a la base de ubicaciones.
 
-```powershell
-dotnet Brink.WarehouseCatalog.dll supervisors set-password
-dotnet Brink.WarehouseCatalog.dll supervisors list
-dotnet Brink.WarehouseCatalog.dll supervisors close-enrollment
-dotnet Brink.WarehouseCatalog.dll supervisors add 12345678
-dotnet Brink.WarehouseCatalog.dll supervisors disable 12345678
-dotnet Brink.WarehouseCatalog.dll supervisors enable 12345678
+| Comando | Función |
+| --- | --- |
+| `dotnet run --launch-profile "Local Saint" -- supervisors help` | Muestra la ayuda de los comandos. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors set-password` | Establece o cambia la contraseña compartida. La pide dos veces sin mostrarla y requiere al menos 12 caracteres. Cambiarla invalida las sesiones abiertas. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors list` | Lista las cédulas registradas y su estado. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors add 12345678` | Registra y habilita manualmente una cédula nueva. Sustituye el número por la cédula correspondiente. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors disable 12345678` | Deshabilita una cédula registrada e invalida sus sesiones. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors enable 12345678` | Vuelve a habilitar una cédula deshabilitada. |
+| `dotnet run --launch-profile "Local Saint" -- supervisors close-enrollment` | Cierra definitivamente el registro automático inicial. Las altas posteriores se hacen con `add`. |
+
+Al establecer la contraseña por primera vez comienza la ventana de registro automático. Una cédula nueva puede registrarse al iniciar sesión con esa contraseña hasta completar 20 cédulas distintas o un mes calendario, lo que ocurra primero. El cierre manual termina esa ventana antes. Cambiar la contraseña no la reinicia. El límite cuenta las cédulas deshabilitadas y las agregadas manualmente.
+
+Para administrar un contenedor Docker Compose en ejecución, usa `docker compose exec` desde la carpeta del stack. Por ejemplo:
+
+```bash
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors help
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors set-password
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors list
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors add 12345678
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors disable 12345678
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors enable 12345678
+docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors close-enrollment
 ```
 
-Para Docker Compose, anteponga `docker compose exec app` a esos comandos. `set-password` pide la contraseña sin mostrarla y activa la ventana inicial la primera vez. El cierre manual es definitivo. Use los comandos de alta y baja desde una consola del servidor a la que solo tenga acceso el operador responsable.
+`set-password` necesita una terminal interactiva. Los comandos utilizan la conexión de ubicaciones configurada para el entorno y aplican primero las migraciones pendientes. Ejecuta las operaciones administrativas desde una consola accesible al operador responsable.
 
 En el panel **Editar ubicaciones**, busque por SKU o descripción, filtre los productos sin ubicación y seleccione varias filas para asignarles una misma ubicación. Para asignaciones distintas, pegue cuatro columnas desde Excel en el orden **SKU, pasillo, casilla, nivel**. La vista previa indica qué cambios se aplicarán antes de confirmar.
 
@@ -110,6 +125,11 @@ En el panel **Editar ubicaciones**, busque por SKU o descripción, filtre los pr
 | `BRINK_WORKFLOWS_TEST_IMAGE` | No | `brink-workflows:codex-warehouse-smoke` | Imagen usada por el servicio `check` en `compose.images-test.yml`. |
 | `WAREHOUSE_TEST_SAINT_CONNECTION` | No | — | Cadena de conexión a una base SQL Server aislada preparada con `saint-fixture.sql`; si no se define, la prueba de integración se omite. |
 
+### Contraseña para pruebas
+
+```  
+22W664PGwzOy
+```
 ### Despliegue en `brink-infra`
 
 El stack `brink-warehouse-catalog` en `brink-infra` incluye la plantilla `env.example` con las variables anteriores y las variables de Docker Compose (`BRINK_CATALOG_LAN_IP`, `BRINK_CATALOG_HTTPS_PORT`, `BRINK_CATALOG_CERTIFICATE`, `BRINK_WAREHOUSE_STORAGE_ROOT` y `BRINK_WAREHOUSE_IMAGES_SUBDIR`).
