@@ -77,11 +77,33 @@
     return title;
   }
 
+  function icon(path) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.classList.add("ui-icon");
+    const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    shape.setAttribute("d", path);
+    svg.append(shape);
+    return svg;
+  }
+
+  const icons = {
+    batch: "M3 6l2 2 4-5M12 6h9M3 15l2 2 4-5M12 15h9",
+    excel: "M14 2H5v20h14V7zM14 2v6h5M9 12l6 6m0-6-6 6",
+    edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
+    arrow: "M9 6l6 6-6 6"
+  };
+
+  $("openExcel").prepend(icon(icons.excel));
+
   function updateSelection() {
     $("selectionBar").hidden = !batchMode;
     $("selectPageLabel").hidden = !batchMode || !visible.length;
     $("batchMode").setAttribute("aria-pressed", String(batchMode));
-    $("batchMode").textContent = batchMode ? "Cancelar selección" : "Edición masiva";
+    $("batchMode").replaceChildren();
+    if (!batchMode) $("batchMode").append(icon(icons.batch));
+    $("batchMode").append(batchMode ? "Cancelar selección" : "Edición masiva");
     $("openExcel").hidden = batchMode;
     $("selectionCount").textContent = selection.size === 1 ? "1 producto seleccionado" : `${selection.size} productos seleccionados`;
     $("openBatch").disabled = !selection.size;
@@ -95,7 +117,8 @@
     const route = document.createElement("span");
     route.className = "route";
     if (product.aisle) {
-      for (const [key, label] of fields) {
+      for (const [index, [key, label]] of fields.entries()) {
+        if (index > 0) route.append(icon(icons.arrow));
         const value = document.createElement("span");
         const caption = document.createElement("small");
         caption.textContent = label;
@@ -113,9 +136,12 @@
     row.append(route, action);
     const updateButton = () => {
       const selected = selection.has(product.sku);
-      action.textContent = batchMode ? (selected ? "✓ Seleccionado" : "Seleccionar") : "Editar";
+      const actionLabel = batchMode ? (selected ? "Seleccionado" : "Seleccionar") : "Editar";
+      action.replaceChildren();
+      if (batchMode) action.textContent = selected ? "✓ Seleccionado" : "Seleccionar";
+      else action.append(icon(icons.edit));
       if (batchMode) row.setAttribute("aria-pressed", String(selected));
-      row.setAttribute("aria-label", `${action.textContent} SKU ${product.sku}, ${product.description || ""}. ${formatLocation(product)}`);
+      row.setAttribute("aria-label", `${actionLabel} SKU ${product.sku}, ${product.description || ""}. ${formatLocation(product)}`);
     };
     updateButton();
     row.onclick = () => {
