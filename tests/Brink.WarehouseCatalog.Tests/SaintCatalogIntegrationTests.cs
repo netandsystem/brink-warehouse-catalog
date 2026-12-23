@@ -19,18 +19,26 @@ public sealed class SaintCatalogIntegrationTests
             {
                 Assert.Equal("A01", product.Sku);
                 Assert.Equal(-6.125m, product.Quantity);
+                Assert.Equal("Acero cromado", product.Description2);
+                Assert.Equal(4, product.QuantityPerPackage);
+                Assert.Equal(0, product.QuantityPerBulk);
                 Assert.Null(product.ImageUrl);
             },
             product =>
             {
                 Assert.Equal("B02", product.Sku);
                 Assert.Equal(0m, product.Quantity);
+                Assert.Null(product.Description2);
+                Assert.Equal(1, product.QuantityPerPackage);
+                Assert.Null(product.QuantityPerBulk);
             });
 
         var byCode = await catalog.SearchAsync("A01", 1, CancellationToken.None);
         Assert.Equal("A01", Assert.Single(byCode.Products).Sku);
         var byDescription = await catalog.SearchAsync("Martillo", 1, CancellationToken.None);
         Assert.Equal("B02", Assert.Single(byDescription.Products).Sku);
+        var byDescription2 = await catalog.SearchAsync("cromado", 1, CancellationToken.None);
+        Assert.Equal("A01", Assert.Single(byDescription2.Products).Sku);
         var literalWildcard = await catalog.SearchAsync("%", 1, CancellationToken.None);
         Assert.Empty(literalWildcard.Products);
     }

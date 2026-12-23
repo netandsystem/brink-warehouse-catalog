@@ -29,12 +29,14 @@ jobs:
           done
           docker logs warehouse-test-sql
           exit 1
-      - name: Preparar base aislada
+      - name: Preparar bases aisladas
         run: |
           docker exec warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'FixtureOnly9!Warehouse' -C -Q 'CREATE DATABASE WarehouseFixture' -b
           docker exec -i warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -d WarehouseFixture -U sa -P 'FixtureOnly9!Warehouse' -C -b < tests/Brink.WarehouseCatalog.Tests/saint-fixture.sql
+          docker exec warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'FixtureOnly9!Warehouse' -C -Q 'CREATE DATABASE WarehouseLocationsFixture' -b
       - name: Ejecutar pruebas
         env:
+          WAREHOUSE_TEST_LOCATIONS_CONNECTION: "Server=127.0.0.1,14333;Database=WarehouseLocationsFixture;User ID=sa;Password=FixtureOnly9!Warehouse;Encrypt=True;TrustServerCertificate=True"
           WAREHOUSE_TEST_SAINT_CONNECTION: "Server=127.0.0.1,14333;Database=WarehouseFixture;User ID=sa;Password=FixtureOnly9!Warehouse;Encrypt=True;TrustServerCertificate=True"
         run: dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj --configuration Release --nologo
       - name: Construir imagen
