@@ -22,7 +22,12 @@ internal sealed class WarehouseDbDesignFactory : IDesignTimeDbContextFactory<War
 {
     public WarehouseDb CreateDbContext(string[] args)
     {
-        var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Warehouse");
+        var configuration = new ConfigurationBuilder()
+            .SetBasePath(Directory.GetCurrentDirectory())
+            .AddJsonFile("appsettings.Development.json", optional: true)
+            .AddEnvironmentVariables()
+            .Build();
+        var connection = configuration.GetConnectionString("Warehouse");
         if (string.IsNullOrWhiteSpace(connection))
             throw new InvalidOperationException("Configure ConnectionStrings__Warehouse para ejecutar las herramientas de EF Core.");
 

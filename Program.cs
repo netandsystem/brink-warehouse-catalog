@@ -42,6 +42,32 @@ if (!isSupervisorCommand)
     builder.Services.AddSingleton(new SaintCatalog(connectionString!, images));
 
 var app = builder.Build();
+if (warehouseConfigured)
+{
+    var migrationConnection = builder.Configuration.GetConnectionString("WarehouseMigrations");
+    if (!string.IsNullOrWhiteSpace(migrationConnection))
+    {
+        var runtimeTarget = new SqlConnectionStringBuilder(warehouseConnection);
+        var migrationTarget = new SqlConnectionStringBuilder(migrationConnection);
+        if (!string.Equals(runtimeTarget.DataSource, migrationTarget.DataSource, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(runtimeTarget.InitialCatalog, migrationTarget.InitialCatalog, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Las conexiones Warehouse y WarehouseMigrations deben apuntar al mismo servidor y base de datos.");
+    }
+    var migrationOptions = new DbContextOptionsBuilder<WarehouseDb>()
+        .UseSqlServer(string.IsNullOrWhiteSpace(migrationConnection) ? warehouseConnection : migrationConnection,
+            sql => sql.CommandTimeout(120))
+        .Options;
+    try
+    {
+        await using var migrationDb = new WarehouseDb(migrationOptions);
+        await migrationDb.Database.MigrateAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogCritical(ex, "No se pudieron aplicar las migraciones de la base de ubicaciones.");
+        throw;
+    }
+}
 if (isSupervisorCommand)
 {
     if (!warehouseConfigured)

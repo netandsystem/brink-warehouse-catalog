@@ -50,17 +50,12 @@ La auditoría registra la cédula declarada, la fecha y los valores anteriores y
 
 ### Preparar SQL Server
 
-1. Crear una base vacía `BrinkWarehouseCatalog` en el SQL Server local y preparar una cuenta de despliegue con permisos para aplicar migraciones. Usar una cuenta de ejecución separada con permisos de datos limitados a esa base.
-2. Exponer la cadena de conexión de despliegue como `ConnectionStrings__Warehouse` en la sesión del operador. Instalar `dotnet-ef` 10.0.9 y ejecutar desde la raíz del repositorio:
-
-   ```powershell
-   dotnet ef database update --context WarehouseDb
-   ```
-
-   Para revisar el SQL del despliegue, usar `dotnet ef migrations script --idempotent --context WarehouseDb`. La aplicación no aplica migraciones al arrancar.
-3. Configurar `ConnectionStrings__Warehouse` en el servicio con la cuenta de ejecución. Usar `Connect Timeout=3` en la cadena para que la consulta del catálogo siga respondiendo pronto si el servidor local está inaccesible. El catálogo puede arrancar sin esta variable y muestra que las ubicaciones están temporalmente no disponibles. La edición requiere la conexión.
+1. Crear la base `BrinkWarehouseCatalog` en el SQL Server local y configurar `ConnectionStrings__Warehouse` con una cuenta de ejecución con permisos de lectura y escritura de datos. Usar `Connect Timeout=3` para limitar el tiempo de espera si SQL Server está inaccesible.
+2. Configurar `ConnectionStrings__WarehouseMigrations` con una cuenta que tenga permisos para aplicar cambios de esquema **en esa misma base**. Si se omite, se usa la conexión de `Warehouse`, que necesitará esos permisos.
+3. Al iniciar el servicio o un comando de supervisores, EF Core aplica las migraciones pendientes antes de continuar. Si falla una migración, el proceso termina con error. Si no se configura `Warehouse`, el catálogo funciona con las ubicaciones temporalmente no disponibles.
 4. Programar respaldos diarios con una copia fuera del servidor y probar una restauración antes de iniciar el levantamiento. Durante la carga inicial, tomar un respaldo adicional al terminar cada jornada.
 
+La conexión de migraciones y la conexión de ejecución deben apuntar a la misma base. En producción, suministra ambas mediante el mecanismo de secretos del servidor.
 ### Usar temporalmente HTTP por IP en la LAN
 
 Para editar desde dispositivos sin DNS, configura `Supervisor__AllowHttp=true` y abre `http://IP_DEL_SERVIDOR/supervisor.html` desde las subredes autorizadas en `Lan__AllowedNetworks`. En un despliegue sin certificado, Kestrel debe escuchar por HTTP. Si usas el Compose de referencia, quita el montaje obligatorio del PFX del despliegue HTTP y configura `ASPNETCORE_URLS=http://+:8080;http://127.0.0.1:8081`, conservando la publicación del puerto HTTP.
