@@ -32,6 +32,35 @@ a {
   text-underline-offset: 3px;
 }
 
+.back-to-catalog {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: #263648;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.back-to-catalog:hover {
+  background: var(--soft);
+  border-color: #94a3b8;
+}
+
+.back-to-catalog svg {
+  flex: none;
+  color: var(--red);
+}
+
 .brand {
   text-decoration: none;
   color: var(--red);
