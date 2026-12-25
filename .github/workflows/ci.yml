@@ -117,3 +117,19 @@ jobs:
         env:
           IMAGE_VERSION: ${{ steps.version.outputs.value }}
         run: git push origin "${GITHUB_SHA}:refs/tags/v${IMAGE_VERSION}"
+      - name: Notificar nueva imagen a brink-infra
+        shell: bash
+        env:
+          DISPATCH_TOKEN: ${{ secrets.BRINK_INFRA_DISPATCH_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          if [[ -z "$DISPATCH_TOKEN" ]]; then
+            echo "Falta el secreto BRINK_INFRA_DISPATCH_TOKEN para actualizar brink-infra." >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/netandsystem/brink-infra/dispatches \
+            -d "{\"event_type\":\"bump-image\",\"client_payload\":{\"stack\":\"brink-warehouse-catalog\",\"tag\":\"${IMAGE_VERSION}\"}}"
