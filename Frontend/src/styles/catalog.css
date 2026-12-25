@@ -1,8 +1,9 @@
-@font-face { font-family: 'Cascadia Mono'; src: url('./cascadia-mono.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+@reference "./tailwind.css";
+@font-face { font-family: 'Cascadia Mono'; src: url('/catalog/cascadia-mono.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
 
 @font-face {
   font-family: Inter;
-  src: url("./inter.woff2") format("woff2");
+  src: url("/catalog/inter.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
@@ -411,14 +412,14 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 }
 
 .theme-menu { position: relative; }
-.theme-menu summary { list-style: none; cursor: pointer; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: white; background: #ffffff1c; }
-.theme-menu summary::-webkit-details-marker { display: none; }
-.theme-menu summary:hover, .theme-menu[open] summary { background: #ffffff35; }
+.theme-menu .theme-trigger { list-style: none; cursor: pointer; @apply grid place-items-center size-9; border-radius: 9px; color: white; background: #ffffff1c; }
+.theme-menu .theme-trigger::-webkit-details-marker { display: none; }
+.theme-menu .theme-trigger:hover, .theme-menu .theme-trigger[data-state="open"] { background: #ffffff35; }
 .theme-menu svg { width: 19px; height: 19px; }
-.theme-options { position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); width: 150px; padding: 5px; border: 1px solid var(--catalog-edge); border-radius: 12px; background: var(--catalog-paper); box-shadow: 0 10px 30px #0003; }
-.theme-options button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-radius: 8px; padding: 9px 10px; background: transparent; color: var(--catalog-ink); text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
-.theme-options button:hover, .theme-options button[aria-pressed="true"] { background: var(--catalog-wash); }
-.theme-options button span { width: 18px; text-align: center; font-size: 18px; }
+.theme-options { position: relative; z-index: 100; width: 150px; padding: 5px; border: 1px solid var(--catalog-edge); border-radius: 12px; background: var(--catalog-paper); box-shadow: 0 10px 30px #0003; }
+.theme-option { @apply flex items-center gap-2.5 w-full border-0 rounded-lg; padding: 9px 10px; background: transparent; color: var(--catalog-ink); text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
+.theme-option:hover, .theme-option[data-state="checked"], .theme-option[data-highlighted] { background: var(--catalog-wash); }
+.theme-option span { width: 18px; text-align: center; font-size: 18px; }
 @media (prefers-reduced-motion: no-preference) {
   .modal-card[open].is-closing { animation: product-detail-exit 220ms ease-in both; pointer-events: none; }
   @keyframes product-detail-exit { to { opacity: 0; transform: translateY(14px) scale(.96); } }

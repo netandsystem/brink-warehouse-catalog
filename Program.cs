@@ -2,6 +2,7 @@ using System.Net;
 using Serilog;
 using Brink.WarehouseCatalog;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using IpNetwork = System.Net.IPNetwork;
@@ -120,6 +121,17 @@ app.MapGet("/health", (HttpContext context) =>
         ? Results.Ok(new { status = "healthy" })
         : Results.NotFound());
 
+if (app.Environment.IsDevelopment())
+{
+    var frontend = Path.Combine(app.Environment.ContentRootPath, "Frontend", "dist");
+    if (Directory.Exists(frontend))
+    {
+        var files = new PhysicalFileProvider(frontend);
+        app.Lifetime.ApplicationStopped.Register(files.Dispose);
+        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+        app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+    }
+}
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();

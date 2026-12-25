@@ -8,3 +8,11 @@ warehouse-images/
 
 # Configuración local de cada desarrollador
 appsettings.Development.json
+
+# Frontend compilado
+/Frontend/node_modules/
+/Frontend/dist/
+/wwwroot/assets/
+/wwwroot/index.html
+/wwwroot/supervisor.html
+/wwwroot/sw.js

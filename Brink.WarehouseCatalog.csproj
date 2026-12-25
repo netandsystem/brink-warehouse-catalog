@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Frontend/**</DefaultItemExcludes>
     <Version>1.0.3</Version>
   </PropertyGroup>
   <ItemGroup>

@@ -2,3 +2,11 @@
 **/bin
 **/obj
 warehouse-images
+
+# Frontend compilado
+Frontend/node_modules/
+Frontend/dist/
+wwwroot/assets/
+wwwroot/index.html
+wwwroot/supervisor.html
+wwwroot/sw.js
