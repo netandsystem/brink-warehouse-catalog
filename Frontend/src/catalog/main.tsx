@@ -82,7 +82,7 @@ function Catalog() {
       <main className="catalog-content"><div className="catalog-inner">
         <div className="catalog-actions"><a className="supervisor-link" href="/supervisor.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Editar ubicaciones</a></div>
         <div id="catalogContainer">
-          {data.result && total ? <ProductList products={data.result.products} query={data.displayQuery} available={available} loading={data.loading} open={setSelected} zoom={setZoomed} /> :
+          {data.result && total ? <ProductList products={data.result.products} query={data.displayQuery} available={available} loading={data.loadingList} open={setSelected} zoom={setZoomed} /> :
             <div className="empty-state">
               <span>{data.error ? 'No se pudieron consultar las existencias. Comprueba la conexión a la red interna.' : data.loading ? 'Consultando existencias del depósito 01…' : 'No se encontraron productos.'}</span>
               {data.error && <Button className="catalog-retry" type="button" onClick={data.retry}>Reintentar</Button>}

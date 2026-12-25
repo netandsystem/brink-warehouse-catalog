@@ -9,6 +9,7 @@ export function useCatalog() {
   const [interval, setIntervalSeconds] = useState(30);
   const [result, setResult] = useState<CatalogPage>();
   const [loading, setLoading] = useState(true);
+  const [loadingList, setLoadingList] = useState(true);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [error, setError] = useState(false);
   const [refreshError, setRefreshError] = useState(false);
@@ -42,6 +43,7 @@ export function useCatalog() {
       const controller = new AbortController();
       request = controller;
       setLoading(true);
+      if (!background) setLoadingList(true);
       try {
         const params = new URLSearchParams({ q: query.trim(), page: String(page) });
         const response = await fetch('/api/catalog?' + params, { signal: controller.signal, cache: 'no-store' });
@@ -63,12 +65,14 @@ export function useCatalog() {
         if (active) {
           request = undefined;
           setLoading(false);
+          setLoadingList(false);
           schedule();
         }
       }
     }
 
     setLoading(true);
+    setLoadingList(true);
     refreshCurrent.current = () => { void load(hasLoaded); };
     timer = window.setTimeout(() => load(false), query ? 250 : 0);
     const onVisible = () => { if (!document.hidden) void load(hasLoaded); };
@@ -86,7 +90,7 @@ export function useCatalog() {
     };
   }, [query, page, interval, revision]);
 
-  return { query, page, interval, result, loading, offline, error, refreshError, displayQuery,
+  return { query, page, interval, result, loading, loadingList, offline, error, refreshError, displayQuery,
     search: (value: string) => { setQuery(value); setPage(1); },
     goTo: (target: number) => { setPage(target); window.scrollTo({ top: 0, behavior: 'smooth' }); },
     refresh: () => refreshCurrent.current(),
