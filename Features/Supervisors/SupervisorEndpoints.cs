@@ -22,7 +22,22 @@ internal static class SupervisorEndpoints
         {
             context.Response.Headers.CacheControl = "no-store";
             var tokens = antiforgery.GetAndStoreTokens(context);
-            return Results.Ok(new { cedula = context.User.FindFirstValue(ClaimTypes.NameIdentifier), csrfToken = tokens.RequestToken });
+            var authenticated = context.User.Identity?.IsAuthenticated == true;
+            var cedula = authenticated ? context.User.FindFirstValue(ClaimTypes.NameIdentifier) : null;
+            var persistent = authenticated && string.Equals(context.User.FindFirstValue(SupervisorSessionPolicy.PersistentClaim), "true", StringComparison.Ordinal);
+            DateTimeOffset? expiresAtUtc = authenticated &&
+                long.TryParse(context.User.FindFirstValue(SupervisorSessionPolicy.AbsoluteExpiryClaim),
+                    System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var absUnix)
+                ? DateTimeOffset.FromUnixTimeSeconds(absUnix)
+                : null;
+            return Results.Ok(new
+            {
+                cedula,
+                persistent,
+                expiresAtUtc,
+                idleTimeoutMinutes = authenticated && !persistent ? (int)SupervisorSessionPolicy.IdleTimeout.TotalMinutes : (int?)null,
+                csrfToken = tokens.RequestToken
+            });
         });
         group.MapPost("/login", LoginAsync).RequireRateLimiting("supervisor-login");
         group.MapPost("/logout", LogoutAsync).RequireAuthorization("Supervisor");
@@ -62,16 +77,17 @@ internal static class SupervisorEndpoints
             if (!supervisor.IsEnabled) return Results.Unauthorized();
             await transaction.CommitAsync(cancellationToken);
 
-            var claims = new[]
+            var timeProvider = services.GetService<TimeProvider>() ?? TimeProvider.System;
+            var nowUtc = timeProvider.GetUtcNow();
+            var (principal, properties, expiresAtUtc) = SupervisorSessionPolicy.CreateTicket(supervisor, settings, request.RememberDevice, nowUtc);
+            await context.SignInAsync("SupervisorCookie", principal, properties);
+            return Results.Ok(new
             {
-                new Claim(ClaimTypes.NameIdentifier, supervisor.Cedula),
-                new Claim(ClaimTypes.Role, "Supervisor"),
-                new Claim("supervisor_version", supervisor.SecurityVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                new Claim("settings_version", settings.SecurityVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            };
-            await context.SignInAsync("SupervisorCookie", new ClaimsPrincipal(new ClaimsIdentity(claims, "SupervisorCookie")),
-                new AuthenticationProperties { AllowRefresh = false, IsPersistent = true, ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8) });
-            return Results.Ok(new { cedula = supervisor.Cedula });
+                cedula = supervisor.Cedula,
+                persistent = request.RememberDevice,
+                expiresAtUtc,
+                idleTimeoutMinutes = request.RememberDevice ? (int?)null : (int)SupervisorSessionPolicy.IdleTimeout.TotalMinutes
+            });
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
         catch (SqlException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
@@ -87,5 +103,5 @@ internal static class SupervisorEndpoints
         return Results.NoContent();
     }
 
-    internal sealed record LoginRequest(string? Cedula, string? Password);
+    internal sealed record LoginRequest(string? Cedula, string? Password, bool RememberDevice = false);
 }

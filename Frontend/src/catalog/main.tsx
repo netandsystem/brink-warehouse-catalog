@@ -1,13 +1,33 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import type { LocationInput } from '@/lib/location';
 import { Header } from './Header';
 import { Banners } from './Banners';
 import { InstallSheet } from './InstallSheet';
 import { useInstall } from './useInstall';
 import { useCatalog } from './useCatalog';
-import { closeIcon, Packages, ProductList, ProductLocation, ProductPhoto, quantity, Stock, type Product } from './products';
+import { useSupervisor } from './useSupervisor';
+import {
+  ExcelImportDialog,
+  HistoryDialog,
+  LocationEditDialog,
+  LoginDialog,
+  type HistoryRow,
+  type SaveOutcome
+} from './SupervisorDialogs';
+import {
+  closeIcon,
+  editIcon,
+  Packages,
+  ProductList,
+  ProductLocation,
+  ProductPhoto,
+  quantity,
+  Stock,
+  type Product
+} from './products';
 import '@/styles/tailwind.css';
 import '@/styles/catalog-shell.css';
 import '@/styles/catalog.css';
@@ -18,11 +38,99 @@ function Catalog() {
   const search = useRef<HTMLInputElement>(null);
   const detail = useRef<HTMLDialogElement>(null);
   const image = useRef<HTMLDialogElement>(null);
+  const selectVisibleRef = useRef<HTMLInputElement>(null);
+  const saveLock = useRef(false);
+
   const [selected, setSelected] = useState<Product>();
   const [zoomed, setZoomed] = useState<Product>();
   const [closing, setClosing] = useState(false);
+
+  // Supervisor UI state
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginReauth, setLoginReauth] = useState(false);
+  const [reauthCounter, setReauthCounter] = useState(0);
+  const [expiredNotice, setExpiredNotice] = useState(false);
+
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [batchMode, setBatchMode] = useState(false);
+  const [selection, setSelection] = useState(() => new Map<string, Product>());
+  const [editTargets, setEditTargets] = useState<Product[]>([]);
+  const [editIsBatch, setEditIsBatch] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyRows, setHistoryRows] = useState<HistoryRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [undoRows, setUndoRows] = useState<LocationInput[]>([]);
+  const [toolbarError, setToolbarError] = useState('');
+
+  const hasOpenEditorRef = useRef(false);
+  hasOpenEditorRef.current = editTargets.length > 0 || excelOpen;
+
+  const clearSupervisorWorkspace = useCallback(() => {
+    setOnlyMissing(false);
+    setBatchMode(false);
+    setSelection(new Map());
+    setEditTargets([]);
+    setEditIsBatch(false);
+    setExcelOpen(false);
+    setHistoryOpen(false);
+    setUndoRows([]);
+    setToolbarError('');
+  }, []);
+
+  const supervisor = useSupervisor({
+    onPassiveExpiration: () => {
+      if (hasOpenEditorRef.current) {
+        setLoginReauth(true);
+        setLoginOpen(true);
+      } else {
+        clearSupervisorWorkspace();
+        setExpiredNotice(true);
+      }
+    }
+  });
+
   const product = data.result?.products.find(item => item.sku === selected?.sku) ?? selected;
   const available = data.result?.locationsAvailable !== false;
+
+  const visibleProducts = useMemo(() => {
+    const items = data.result?.products ?? [];
+    if (supervisor.session && onlyMissing) {
+      return items.filter(item => !item.location);
+    }
+    return items;
+  }, [data.result?.products, supervisor.session, onlyMissing]);
+
+  const selectedSkus = useMemo(() => new Set(selection.keys()), [selection]);
+  const allVisibleSelected = !!visibleProducts.length && visibleProducts.every(item => selection.has(item.sku));
+
+  useEffect(() => {
+    if (selectVisibleRef.current) {
+      selectVisibleRef.current.indeterminate = !allVisibleSelected && visibleProducts.some(item => selection.has(item.sku));
+    }
+  }, [allVisibleSelected, visibleProducts, selection]);
+
+  // Keep selected products synced with latest server versions when catalog refreshes
+  useEffect(() => {
+    const latest = data.result?.products;
+    if (!latest?.length) return;
+    setSelection(previous => {
+      if (!previous.size) return previous;
+      let changed = false;
+      const next = new Map(previous);
+      for (const item of latest) {
+        if (next.has(item.sku)) {
+          next.set(item.sku, item);
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, [data.result?.products]);
 
   useEffect(() => {
     if (selected && detail.current && !detail.current.open) {
@@ -30,96 +138,636 @@ function Catalog() {
       detail.current.scrollTop = 0;
     }
   }, [selected]);
+
   useEffect(() => {
     if (zoomed && image.current && !image.current.open) image.current.showModal();
   }, [zoomed]);
+
   useEffect(() => {
     if (!closing) return;
     const id = window.setTimeout(() => detail.current?.close(), 300);
     return () => clearTimeout(id);
   }, [closing]);
+
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (event.key === '/' && !detail.current?.open && !image.current?.open && document.activeElement !== search.current) {
+      const anyModalOpen =
+        detail.current?.open ||
+        image.current?.open ||
+        loginOpen ||
+        editTargets.length > 0 ||
+        excelOpen ||
+        historyOpen;
+      if (event.key === '/' && !anyModalOpen && document.activeElement !== search.current) {
         event.preventDefault();
         search.current?.focus();
       }
     };
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, []);
+  }, [loginOpen, editTargets.length, excelOpen, historyOpen]);
 
-  function close() {
+  function closeDetail() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) detail.current?.close();
     else setClosing(true);
   }
+
   function backdrop(event: MouseEvent<HTMLDialogElement>) {
     if (event.currentTarget !== event.target) return;
     const bounds = event.currentTarget.getBoundingClientRect();
-    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
+    if (
+      event.clientX < bounds.left ||
+      event.clientX > bounds.right ||
+      event.clientY < bounds.top ||
+      event.clientY > bounds.bottom
+    ) {
+      closeDetail();
+    }
   }
-  const interval = data.interval % 60 === 0 ? `${data.interval / 60}m` : `${data.interval}s`;
-  const total = data.result?.products.length;
 
-  return <>
-    <div className="app-root"><section className="catalog-screen">
-      <div className="sticky-shell">
-        <Header offline={data.offline} loading={data.loading} label={data.offline ? 'Offline' : `En vivo · ${interval}`}
-          refresh={() => { if (!data.loading) data.refresh(); }} canInstall={install.canInstall} install={install.install} />
-        <div className="search-bar-wrap"><div className="search-inner">
-          <div className="search-input-box">
-            <span className="search-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
-            <Input ref={search} id="searchInput" className="search-input" type="search" maxLength={80} aria-label="Buscar por código o descripción" placeholder="Buscar por código o descripción..." value={data.query} onChange={event => data.search(event.target.value)} />
-            <Button className={'search-clear' + (data.query.trim() ? ' visible' : '')} type="button" aria-label="Limpiar búsqueda" onClick={() => {data.search('');search.current?.focus();}}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-            </Button>
-            <span className="kbd-hint" aria-hidden="true">/</span>
+  function handleSessionExpiredDuringOperation(preserveOpenForm: boolean) {
+    if (preserveOpenForm && hasOpenEditorRef.current) {
+      setLoginReauth(true);
+      setLoginOpen(true);
+    } else {
+      supervisor.markExpired();
+      clearSupervisorWorkspace();
+      setExpiredNotice(true);
+    }
+  }
+
+  async function handleLoginSubmit(cedula: string, password: string, rememberDevice: boolean) {
+    const result = await supervisor.login(cedula, password, rememberDevice);
+    if (result.ok) {
+      const wasReauth = loginReauth;
+      setLoginOpen(false);
+      setLoginReauth(false);
+      setExpiredNotice(false);
+      if (wasReauth) {
+        setReauthCounter(value => value + 1);
+      }
+    }
+    return result;
+  }
+
+  function handleCloseLogin() {
+    const wasReauth = loginReauth;
+    setLoginOpen(false);
+    setLoginReauth(false);
+    if (wasReauth) {
+      // User cancelled reauth -> leave read-only catalog without saving.
+      supervisor.markExpired();
+      clearSupervisorWorkspace();
+      setExpiredNotice(true);
+    }
+  }
+
+  async function handleLogout() {
+    if (saveLock.current) return;
+    const ok = await supervisor.logout();
+    if (ok) {
+      clearSupervisorWorkspace();
+      setExpiredNotice(false);
+      setNotice('Sesión de supervisor cerrada.');
+    } else {
+      setToolbarError('No se pudo cerrar la sesión. Vuelve a intentar.');
+    }
+  }
+
+  async function applyLocations(rows: LocationInput[], reversing = false): Promise<SaveOutcome> {
+    if (saveLock.current) return { status: 'error', error: 'Ya hay una operación en curso.' };
+    saveLock.current = true;
+    setSaving(true);
+    try {
+      const { response, expired } = await supervisor.request('/locations/apply', {
+        method: 'POST',
+        body: JSON.stringify({ rows })
+      });
+      if (expired) {
+        handleSessionExpiredDuringOperation(!reversing);
+        return { status: 'expired' };
+      }
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 409) {
+        if (reversing) {
+          setUndoRows([]);
+          data.refresh();
+          return {
+            status: 'conflict',
+            sku: payload.sku,
+            error: 'No se pudo deshacer. Al menos una ubicación cambió después del guardado.'
+          };
+        }
+        return {
+          status: 'conflict',
+          sku: payload.sku,
+          error: payload.error || 'La ubicación cambió desde que se cargó.'
+        };
+      }
+      if (!response.ok) {
+        return { status: 'error', error: payload.error || 'No se pudieron guardar los cambios. Vuelve a intentar.' };
+      }
+      const count = Number(payload.successCount ?? 0);
+      const nextUndo: LocationInput[] = reversing ? [] : (payload.undoRows ?? []);
+      if (count) setUndoRows(nextUndo);
+      setNotice(
+        reversing
+          ? 'Cambios deshechos.'
+          : count === 1
+            ? 'Ubicación guardada.'
+            : count
+              ? `${count} ubicaciones guardadas.`
+              : 'No hubo cambios.'
+      );
+      setEditTargets([]);
+      setEditIsBatch(false);
+      setExcelOpen(false);
+      setSelection(new Map());
+      setBatchMode(false);
+      setToolbarError('');
+      data.refresh();
+      return { status: 'ok', count, undoRows: nextUndo };
+    } catch {
+      return { status: 'error', error: 'No se pudieron guardar los cambios. Vuelve a intentar.' };
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function fetchLatestLocations(skus: string[]): Promise<Map<string, Product['location'] | null>> {
+    const map = new Map<string, Product['location'] | null>();
+    if (!skus.length) return map;
+    try {
+      const { response, expired } = await supervisor.request('/locations/preview', {
+        method: 'POST',
+        body: JSON.stringify({ rows: skus.map(sku => ({ sku })) })
+      });
+      if (expired) {
+        handleSessionExpiredDuringOperation(true);
+        return map;
+      }
+      if (!response.ok) return map;
+      const payload = await response.json();
+      for (const row of payload.rows ?? []) {
+        map.set(
+          row.sku,
+          row.before
+            ? { ...row.before, version: row.expectedVersion ?? null }
+            : null
+        );
+      }
+      data.refresh();
+    } catch {
+      // Ignore; conflict banner still informs user.
+    }
+    return map;
+  }
+
+  async function previewExcel(rows: LocationInput[], signal: AbortSignal) {
+    const result = await supervisor.request('/locations/preview', {
+      method: 'POST',
+      body: JSON.stringify({ rows }),
+      signal
+    });
+    if (result.expired) {
+      handleSessionExpiredDuringOperation(true);
+    }
+    return result;
+  }
+
+  async function openHistory() {
+    setHistoryOpen(true);
+    setHistoryLoading(true);
+    setHistoryError(false);
+    try {
+      const { response, expired } = await supervisor.request('/locations/history');
+      if (expired) {
+        setHistoryOpen(false);
+        handleSessionExpiredDuringOperation(false);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const payload = await response.json();
+      setHistoryRows(payload.rows ?? []);
+    } catch {
+      setHistoryError(true);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  function togglePick(items: Product[], forceChecked?: boolean) {
+    const next = new Map(selection);
+    for (const item of items) {
+      const shouldAdd = forceChecked ?? !next.has(item.sku);
+      if (shouldAdd) next.set(item.sku, item);
+      else next.delete(item.sku);
+    }
+    if (next.size > 500) {
+      setToolbarError('Puedes seleccionar hasta 500 productos por lote.');
+    } else {
+      setSelection(next);
+      setToolbarError('');
+    }
+  }
+
+  function openSingleEdit(target: Product) {
+    if (detail.current?.open) detail.current.close();
+    setEditIsBatch(false);
+    setEditTargets([target]);
+  }
+
+  const interval = data.interval % 60 === 0 ? `${data.interval / 60}m` : `${data.interval}s`;
+  const total = visibleProducts.length;
+  const hasResult = data.result !== undefined;
+
+  return (
+    <>
+      <div className="app-root">
+        <section className="catalog-screen">
+          <div className="sticky-shell">
+            <Header
+              offline={data.offline}
+              loading={data.loading}
+              label={data.offline ? 'Offline' : `En vivo · ${interval}`}
+              refresh={() => { if (!data.loading) data.refresh(); }}
+              canInstall={install.canInstall}
+              install={install.install}
+              session={supervisor.session}
+              supervisorAvailable={supervisor.available}
+              busy={saving}
+              onOpenLogin={() => { setExpiredNotice(false); setLoginReauth(false); setLoginOpen(true); }}
+              onLogout={() => void handleLogout()}
+            />
+
+            <div className="search-bar-wrap">
+              <div className="search-inner">
+                <div className="search-input-box">
+                  <span className="search-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="11" cy="11" r="8" />
+                      <path d="m21 21-4.3-4.3" />
+                    </svg>
+                  </span>
+                  <Input
+                    ref={search}
+                    id="searchInput"
+                    className="search-input"
+                    type="search"
+                    maxLength={80}
+                    aria-label="Buscar por código o descripción"
+                    placeholder="Buscar por código o descripción..."
+                    value={data.query}
+                    onChange={event => data.search(event.target.value)}
+                  />
+                  <Button
+                    className={'search-clear' + (data.query.trim() ? ' visible' : '')}
+                    type="button"
+                    aria-label="Limpiar búsqueda"
+                    onClick={() => { data.search(''); search.current?.focus(); }}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+                      <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                  </Button>
+                  <span className="kbd-hint" aria-hidden="true">/</span>
+                </div>
+                <span className="results-count" aria-live="polite">
+                  {hasResult && `${total} ${total === 1 ? 'ítem' : 'ítems'} · Pág. ${data.result?.page}`}
+                </span>
+              </div>
+            </div>
           </div>
-          <span className="results-count" aria-live="polite">{total !== undefined && `${total} ${total === 1 ? 'ítem' : 'ítems'} · Pág. ${data.result?.page}`}</span>
-        </div></div>
+
+          <Banners
+            locationsAvailable={available}
+            refreshError={data.refreshError}
+            imagesAvailable={data.result?.imagesAvailable}
+          />
+
+          {expiredNotice && !supervisor.session && (
+            <div className="banner-stack">
+              <div className="sup-expired-banner banner-inner" role="status">
+                <span>
+                  <strong>Tu sesión de supervisor venció.</strong> Puedes seguir consultando el catálogo normalmente.
+                </span>
+                <div className="sup-expired-actions">
+                  <button
+                    type="button"
+                    className="sup-expired-relogin"
+                    onClick={() => { setExpiredNotice(false); setLoginReauth(false); setLoginOpen(true); }}
+                  >
+                    Acceso supervisor
+                  </button>
+                  <button
+                    type="button"
+                    className="sup-expired-dismiss"
+                    aria-label="Cerrar aviso"
+                    onClick={() => setExpiredNotice(false)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <main className="catalog-content">
+            <div className="catalog-inner">
+              {supervisor.session && (
+                <div className="sup-toolbar" role="region" aria-label="Herramientas de supervisor">
+                  <div className="sup-toolbar-actions">
+                    <Button
+                      type="button"
+                      className={'sup-tool-btn' + (batchMode ? ' is-active' : '')}
+                      aria-pressed={batchMode}
+                      disabled={saving || !available}
+                      onClick={() => {
+                        setBatchMode(current => !current);
+                        setSelection(new Map());
+                        setToolbarError('');
+                      }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M3 6l2 2 4-5M12 6h9M3 15l2 2 4-5M12 15h9" />
+                      </svg>
+                      {batchMode ? 'Cancelar selección' : 'Edición masiva'}
+                    </Button>
+                    {!batchMode && (
+                      <>
+                        <Button
+                          type="button"
+                          className="sup-tool-btn is-excel"
+                          disabled={saving || !available}
+                          onClick={() => setExcelOpen(true)}
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M14 2H5v20h14V7zM14 2v6h5M9 12l6 6m0-6-6 6" />
+                          </svg>
+                          Importar Excel
+                        </Button>
+                        <Button
+                          type="button"
+                          className="sup-tool-btn"
+                          disabled={saving}
+                          onClick={() => void openHistory()}
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <polyline points="12 7 12 12 15 15" />
+                          </svg>
+                          Historial
+                        </Button>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="sup-toolbar-filters">
+                    {batchMode && !!visibleProducts.length && (
+                      <label className="sup-check-label">
+                        <input
+                          ref={selectVisibleRef}
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          onChange={event => togglePick(visibleProducts, event.target.checked)}
+                        />
+                        Seleccionar visibles
+                      </label>
+                    )}
+                    <label className="sup-check-label">
+                      <input
+                        type="checkbox"
+                        checked={onlyMissing}
+                        disabled={saving}
+                        onChange={event => setOnlyMissing(event.target.checked)}
+                      />
+                      Solo sin ubicación
+                    </label>
+                  </div>
+
+                  {toolbarError && <p className="sup-toolbar-error" role="alert">{toolbarError}</p>}
+                </div>
+              )}
+
+              <div id="catalogContainer">
+                {data.result && total ? (
+                  <ProductList
+                    products={visibleProducts}
+                    query={data.displayQuery}
+                    available={available}
+                    loading={data.loadingList}
+                    open={setSelected}
+                    zoom={setZoomed}
+                    batchMode={!!supervisor.session && batchMode}
+                    selectedSkus={selectedSkus}
+                    onToggleSelect={item => togglePick([item])}
+                    onEditLocation={supervisor.session && available ? openSingleEdit : undefined}
+                  />
+                ) : (
+                  <div className="empty-state">
+                    <span>
+                      {data.error
+                        ? 'No se pudieron consultar las existencias. Comprueba la conexión a la red interna.'
+                        : data.loading
+                          ? 'Consultando existencias del depósito 01…'
+                          : onlyMissing && data.result?.hasMore
+                            ? 'Sin productos sin ubicación en esta página. Hay más páginas disponibles.'
+                            : 'No se encontraron productos.'}
+                    </span>
+                    {data.error && (
+                      <Button className="catalog-retry" type="button" onClick={data.retry}>
+                        Reintentar
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {data.result && (data.result.page > 1 || data.result.hasMore) && (
+                <nav className="pagination" aria-label="Páginas de productos">
+                  <span className="pagination-info">
+                    Página {data.result.page}{data.result.hasMore && ' · Más resultados disponibles'}
+                  </span>
+                  <div className="pagination-btns">
+                    <Button
+                      type="button"
+                      disabled={data.loading || data.result.page === 1}
+                      onClick={() => data.goTo(data.page - 1)}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                        <path d="m15 18-6-6 6-6" />
+                      </svg>
+                      Anterior
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={data.loading || !data.result.hasMore}
+                      onClick={() => data.goTo(data.page + 1)}
+                    >
+                      Siguiente
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                        <path d="m9 18 6-6-6-6" />
+                      </svg>
+                    </Button>
+                  </div>
+                </nav>
+              )}
+            </div>
+          </main>
+        </section>
       </div>
-      <Banners locationsAvailable={available} refreshError={data.refreshError} imagesAvailable={data.result?.imagesAvailable} />
-      <main className="catalog-content"><div className="catalog-inner">
-        <div className="catalog-actions"><a className="supervisor-link" href="/supervisor.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Editar ubicaciones</a></div>
-        <div id="catalogContainer">
-          {data.result && total ? <ProductList products={data.result.products} query={data.displayQuery} available={available} loading={data.loadingList} open={setSelected} zoom={setZoomed} /> :
-            <div className="empty-state">
-              <span>{data.error ? 'No se pudieron consultar las existencias. Comprueba la conexión a la red interna.' : data.loading ? 'Consultando existencias del depósito 01…' : 'No se encontraron productos.'}</span>
-              {data.error && <Button className="catalog-retry" type="button" onClick={data.retry}>Reintentar</Button>}
-            </div>}
+
+      {/* Product Detail Dialog */}
+      <dialog
+        className={'modal-card' + (closing ? ' is-closing' : '')}
+        id="detailModal"
+        ref={detail}
+        aria-labelledby="modalSku modalDesc"
+        onAnimationEnd={event => {
+          if (event.target === event.currentTarget && event.animationName === 'product-detail-exit') {
+            detail.current?.close();
+          }
+        }}
+        onClick={backdrop}
+        onCancel={event => { event.preventDefault(); closeDetail(); }}
+        onClose={() => { setClosing(false); setSelected(undefined); }}
+      >
+        {product && (
+          <>
+            <div className="modal-head">
+              <span className="modal-sku" id="modalSku">{product.sku}</span>
+              <Button className="modal-close" type="button" onClick={closeDetail} aria-label="Cerrar" autoFocus>
+                {closeIcon}
+              </Button>
+            </div>
+            <ProductLocation location={product.location} available={available} />
+            {supervisor.session && available && (
+              <Button
+                type="button"
+                className="modal-edit-location-btn"
+                onClick={() => openSingleEdit(product)}
+              >
+                {editIcon}
+                <span>Editar ubicación</span>
+              </Button>
+            )}
+            <ProductPhoto key={product.sku} product={product} detail onZoom={() => setZoomed(product)} />
+            <div className="modal-body">
+              <div className="modal-info">
+                <div className="modal-copy">
+                  <div className="modal-desc" id="modalDesc">{product.description || product.sku}</div>
+                  {product.description2 && <div className="modal-description-secondary">{product.description2}</div>}
+                  <Packages product={product} />
+                </div>
+                <Stock product={product} detail />
+              </div>
+              {product.requireBatchMultiples && (
+                <p className="modal-pack-rule">
+                  Venta en múltiplos de {quantity.format(product.quantityPerPackage)} unidades.
+                </p>
+              )}
+            </div>
+          </>
+        )}
+      </dialog>
+
+      {/* Fullscreen Image Dialog */}
+      <dialog className="fullscreen-image" ref={image} aria-label="Imagen del producto" onClose={() => setZoomed(undefined)}>
+        <Button className="modal-close" type="button" aria-label="Cerrar imagen" onClick={() => image.current?.close()}>
+          {closeIcon}
+        </Button>
+        {zoomed && <img src={zoomed.imageUrl} alt={zoomed.description} onClick={() => image.current?.close()} />}
+      </dialog>
+
+      {/* Batch selection floating bar */}
+      {supervisor.session && batchMode && (
+        <div className="sup-floating-bar" role="region" aria-label="Selección masiva">
+          <strong aria-live="polite">
+            {selection.size === 1 ? '1 producto seleccionado' : `${selection.size} productos seleccionados`}
+          </strong>
+          <Button
+            type="button"
+            className="sup-btn-primary"
+            disabled={!selection.size || saving}
+            onClick={() => {
+              setEditIsBatch(true);
+              setEditTargets([...selection.values()]);
+            }}
+          >
+            Asignar ubicación
+          </Button>
         </div>
-        {data.result && (data.result.page > 1 || data.result.hasMore) && <nav className="pagination" aria-label="Páginas de productos">
-          <span className="pagination-info">Página {data.result.page}{data.result.hasMore && ' · Más resultados disponibles'}</span>
-          <div className="pagination-btns">
-            <Button type="button" disabled={data.loading || data.result.page === 1} onClick={() => data.goTo(data.page - 1)}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>Anterior</Button>
-            <Button type="button" disabled={data.loading || !data.result.hasMore} onClick={() => data.goTo(data.page + 1)}>Siguiente <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></Button>
+      )}
+
+      {/* Save notice + Undo toast */}
+      {notice && (
+        <div className={'sup-toast' + (supervisor.session && batchMode ? ' is-above-bar' : '')} role="region" aria-label="Última operación">
+          <span role="status">{notice}</span>
+          <div className="sup-toast-actions">
+            {!!undoRows.length && supervisor.session && (
+              <Button
+                type="button"
+                className="sup-btn-secondary"
+                disabled={saving}
+                onClick={async () => {
+                  setNotice('Deshaciendo…');
+                  const outcome = await applyLocations(undoRows, true);
+                  if (outcome.status === 'conflict' || outcome.status === 'error') {
+                    setNotice(outcome.error);
+                  }
+                }}
+              >
+                Deshacer
+              </Button>
+            )}
+            <Button type="button" className="sup-btn-ghost" aria-label="Cerrar aviso" disabled={saving} onClick={() => setNotice('')}>
+              ✕
+            </Button>
           </div>
-        </nav>}
-      </div></main>
-    </section></div>
-    <dialog className={'modal-card' + (closing ? ' is-closing' : '')} id="detailModal" ref={detail} aria-labelledby="modalSku modalDesc"
-      onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'product-detail-exit') detail.current?.close(); }}
-      onClick={backdrop} onCancel={event => { event.preventDefault(); close(); }} onClose={() => {setClosing(false);setSelected(undefined);}}>
-      {product && <>
-        <div className="modal-head"><span className="modal-sku" id="modalSku">{product.sku}</span><Button className="modal-close" type="button" onClick={close} aria-label="Cerrar" autoFocus>{closeIcon}</Button></div>
-        <ProductLocation location={product.location} available={available} />
-        <ProductPhoto key={product.sku} product={product} detail onZoom={() => setZoomed(product)} />
-        <div className="modal-body">
-          <div className="modal-info"><div className="modal-copy">
-            <div className="modal-desc" id="modalDesc">{product.description || product.sku}</div>
-            {product.description2 && <div className="modal-description-secondary">{product.description2}</div>}
-            <Packages product={product} />
-          </div><Stock product={product} detail /></div>
-          {product.requireBatchMultiples && <p className="modal-pack-rule">Venta en múltiplos de {quantity.format(product.quantityPerPackage)} unidades.</p>}
         </div>
-      </>}
-    </dialog>
-    <dialog className="fullscreen-image" ref={image} aria-label="Imagen del producto" onClose={() => setZoomed(undefined)}>
-      <Button className="modal-close" type="button" aria-label="Cerrar imagen" onClick={() => image.current?.close()}>{closeIcon}</Button>
-      {zoomed && <img src={zoomed.imageUrl} alt={zoomed.description} onClick={() => image.current?.close()} />}
-    </dialog>
-    <InstallSheet {...install} />
-  </>;
+      )}
+
+      {/* Supervisor Dialogs */}
+      <LocationEditDialog
+        products={editTargets}
+        batch={editIsBatch}
+        saving={saving}
+        reauthCounter={reauthCounter}
+        onSave={rows => applyLocations(rows, false)}
+        onFetchLatest={fetchLatestLocations}
+        onClose={() => { setEditTargets([]); setEditIsBatch(false); }}
+      />
+
+      <ExcelImportDialog
+        open={excelOpen}
+        saving={saving}
+        reauthCounter={reauthCounter}
+        onPreview={previewExcel}
+        onSave={rows => applyLocations(rows, false)}
+        onClose={() => setExcelOpen(false)}
+      />
+
+      <HistoryDialog
+        open={historyOpen}
+        loading={historyLoading}
+        error={historyError}
+        rows={historyRows}
+        onClose={() => setHistoryOpen(false)}
+      />
+
+      {/* LoginDialog mounted LAST so showModal() renders on top of any open editor dialog */}
+      <LoginDialog
+        open={loginOpen}
+        isReauth={loginReauth}
+        defaultCedula={supervisor.lastCedula}
+        onSubmit={handleLoginSubmit}
+        onClose={handleCloseLogin}
+      />
+
+      <InstallSheet {...install} />
+    </>
+  );
 }
 
 createRoot(document.getElementById('root')!).render(<Catalog />);

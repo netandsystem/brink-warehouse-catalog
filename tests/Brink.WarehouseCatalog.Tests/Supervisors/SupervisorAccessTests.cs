@@ -67,4 +67,70 @@ public sealed class SupervisorAccessTests
         // 3. Verificar: el servicio la rechaza sin generar una identidad.
         Assert.Throws<ArgumentException>(() => SupervisorCedula.Canonicalize(input));
     }
+
+    /**
+     * Objetivo: Verificar que una sesión estándar (no persistente) vence tras
+     * 15 minutos de inactividad y respeta el tope absoluto de 8 horas aun con actividad.
+     */
+    [Fact]
+    public void StandardSessionExpiresAfterIdleTimeoutAndAbsoluteCeiling()
+    {
+        // 1. Preparar: emitir ticket sin marcar "Mantener mi sesión en este equipo".
+        var start = new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
+        var supervisor = new Supervisor { Cedula = "18452910", IsEnabled = true, SecurityVersion = 1 };
+        var settings = new SupervisorSettings { Id = 1, SecurityVersion = 2 };
+        var (principal, props, expiresAt) = SupervisorSessionPolicy.CreateTicket(supervisor, settings, rememberDevice: false, start);
+
+        Assert.False(props.IsPersistent);
+        Assert.True(props.AllowRefresh);
+        Assert.Equal(start.AddHours(8), expiresAt);
+
+        // 2. Ejecutar y verificar: una verificación pasiva no renueva la inactividad.
+        var passive = SupervisorSessionPolicy.Evaluate(principal, start.AddMinutes(10), isPassiveCheck: true);
+        Assert.True(passive.IsValid);
+        Assert.Null(passive.RefreshedPrincipal);
+
+        // Con actividad antes de los 15 min se renueva la marca de actividad sin mover el tope de 8 horas.
+        var active = SupervisorSessionPolicy.Evaluate(principal, start.AddMinutes(10), isPassiveCheck: false);
+        Assert.True(active.IsValid);
+        Assert.NotNull(active.RefreshedPrincipal);
+        Assert.Equal(start.AddHours(8), active.AbsoluteExpiresUtc);
+
+        // Sin actividad por más de 15 min desde la última actividad, la sesión se rechaza.
+        var idleExpired = SupervisorSessionPolicy.Evaluate(active.RefreshedPrincipal, start.AddMinutes(26), isPassiveCheck: false);
+        Assert.False(idleExpired.IsValid);
+
+        // Aun con actividad reciente, al superar las 8 horas absolutas se rechaza.
+        var nearEnd = SupervisorSessionPolicy.Evaluate(principal, start.AddMinutes(14), isPassiveCheck: false);
+        Assert.True(nearEnd.IsValid);
+        var absoluteExpired = SupervisorSessionPolicy.Evaluate(principal, start.AddHours(8), isPassiveCheck: false);
+        Assert.False(absoluteExpired.IsValid);
+    }
+
+    /**
+     * Objetivo: Verificar que una sesión persistente no vence por inactividad
+     * y permanece vigente hasta 30 días.
+     */
+    [Fact]
+    public void PersistentSessionIgnoresIdleTimeoutUpToThirtyDays()
+    {
+        // 1. Preparar: emitir ticket marcando "Mantener mi sesión en este equipo".
+        var start = new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
+        var supervisor = new Supervisor { Cedula = "18452910", IsEnabled = true, SecurityVersion = 1 };
+        var settings = new SupervisorSettings { Id = 1, SecurityVersion = 2 };
+        var (principal, props, expiresAt) = SupervisorSessionPolicy.CreateTicket(supervisor, settings, rememberDevice: true, start);
+
+        Assert.True(props.IsPersistent);
+        Assert.False(props.AllowRefresh);
+        Assert.Equal(start.AddDays(30), expiresAt);
+
+        // 2. Ejecutar y verificar: sigue válida tras días de inactividad y vence a los 30 días.
+        var afterTwoWeeks = SupervisorSessionPolicy.Evaluate(principal, start.AddDays(14), isPassiveCheck: false);
+        Assert.True(afterTwoWeeks.IsValid);
+        Assert.True(afterTwoWeeks.Persistent);
+        Assert.Null(afterTwoWeeks.RefreshedPrincipal);
+
+        var afterThirtyDays = SupervisorSessionPolicy.Evaluate(principal, start.AddDays(30), isPassiveCheck: false);
+        Assert.False(afterThirtyDays.IsValid);
+    }
 }
