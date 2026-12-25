@@ -700,7 +700,7 @@ export function HistoryDialog({
   return (
     <dialog
       ref={dialog}
-      className="sup-dialog sup-dialog-lg"
+      className="sup-dialog sup-dialog-history"
       aria-labelledby="supHistoryTitle"
       onClick={event => backdropClose(event, onClose)}
       onCancel={event => { event.preventDefault(); onClose(); }}
@@ -772,20 +772,53 @@ export function HistoryDialog({
         ) : error ? (
           <p className="sup-form-error" role="alert">No se pudo cargar el historial de cambios.</p>
         ) : rows.length ? (
-          <div className="sup-history-list">
-            {rows.map(row => (
-              <div className="sup-history-row" key={row.id}>
-                <div>
-                  <strong className="sup-history-sku">{row.sku}</strong>
-                  <span> · {formatLocation(row.before)} → {formatLocation(row.after)}</span>
+          <>
+            <div className="sup-history-table-wrap">
+              <table className="sup-history-table" aria-label="Historial de cambios de ubicaciones">
+                <thead>
+                  <tr>
+                    <th scope="col">Código</th>
+                    <th scope="col">Ubicación anterior</th>
+                    <th scope="col">Ubicación nueva</th>
+                    <th scope="col">Cédula</th>
+                    <th scope="col">Fecha</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(row => (
+                    <tr key={row.id}>
+                      <td><strong className="sup-history-sku">{row.sku}</strong></td>
+                      <td className={row.before?.aisle ? undefined : 'sup-history-muted'}>
+                        {formatLocation(row.before)}
+                      </td>
+                      <td className={row.after?.aisle ? 'sup-history-after' : 'sup-history-muted'}>
+                        {formatLocation(row.after)}
+                      </td>
+                      <td className="sup-history-mono">{row.changedBy || '—'}</td>
+                      <td className="sup-history-date">
+                        {row.changedAtUtc ? new Date(row.changedAtUtc).toLocaleString('es-VE') : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="sup-history-list">
+              {rows.map(row => (
+                <div className="sup-history-row" key={row.id}>
+                  <div>
+                    <strong className="sup-history-sku">{row.sku}</strong>
+                    <span> · {formatLocation(row.before)} → {formatLocation(row.after)}</span>
+                  </div>
+                  <small>
+                    Cédula {row.changedBy || 'no disponible'} ·{' '}
+                    {row.changedAtUtc ? new Date(row.changedAtUtc).toLocaleString('es-VE') : 'Fecha no disponible'}
+                  </small>
                 </div>
-                <small>
-                  Cédula {row.changedBy || 'no disponible'} ·{' '}
-                  {row.changedAtUtc ? new Date(row.changedAtUtc).toLocaleString('es-VE') : 'Fecha no disponible'}
-                </small>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </>
         ) : (
           <p className="sup-dialog-intro">
             {hasActiveFilters ? 'No hay cambios que coincidan con los filtros aplicados.' : 'Todavía no hay cambios registrados.'}
