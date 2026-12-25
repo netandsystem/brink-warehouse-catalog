@@ -122,7 +122,17 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-export function ProductPhoto({ product, onZoom, detail }: { product: Product; onZoom: () => void; detail?: boolean }) {
+export function ProductPhoto({
+  product,
+  onZoom,
+  detail,
+  disableZoom = false
+}: {
+  product: Product;
+  onZoom: () => void;
+  detail?: boolean;
+  disableZoom?: boolean;
+}) {
   const [failedUrl, setFailedUrl] = useState<string>();
   const available = !!product.imageUrl && failedUrl !== product.imageUrl;
   const image = available ? (
@@ -137,6 +147,7 @@ export function ProductPhoto({ product, onZoom, detail }: { product: Product; on
     );
   }
   if (!available) return <span className="dense-thumb is-empty">{image}</span>;
+  if (disableZoom) return <span className="dense-thumb">{image}</span>;
   return (
     <Button
       className="dense-thumb"
@@ -207,7 +218,7 @@ export function ProductList({
                 )}
                 <td className="image-cell" role="cell">
                   <div className="thumb-slot">
-                    <ProductPhoto product={product} onZoom={() => zoom(product)} />
+                    <ProductPhoto product={product} disableZoom={batchMode} onZoom={() => zoom(product)} />
                   </div>
                 </td>
                 <td className="sku-cell" role="cell">

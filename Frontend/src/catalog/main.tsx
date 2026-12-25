@@ -10,6 +10,7 @@ import { useInstall } from './useInstall';
 import { useCatalog } from './useCatalog';
 import { useSupervisor } from './useSupervisor';
 import {
+  ConfirmCancelBatchDialog,
   ExcelImportDialog,
   HistoryDialog,
   LocationEditDialog,
@@ -54,6 +55,7 @@ function Catalog() {
 
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [batchMode, setBatchMode] = useState(false);
+  const [confirmCancelBatch, setConfirmCancelBatch] = useState(false);
   const [selection, setSelection] = useState(() => new Map<string, Product>());
   const [editTargets, setEditTargets] = useState<Product[]>([]);
   const [editIsBatch, setEditIsBatch] = useState(false);
@@ -77,6 +79,7 @@ function Catalog() {
   const clearSupervisorWorkspace = useCallback(() => {
     setOnlyMissing(false);
     setBatchMode(false);
+    setConfirmCancelBatch(false);
     setSelection(new Map());
     setEditTargets([]);
     setEditIsBatch(false);
@@ -159,6 +162,7 @@ function Catalog() {
         detail.current?.open ||
         image.current?.open ||
         loginOpen ||
+        confirmCancelBatch ||
         editTargets.length > 0 ||
         excelOpen ||
         historyOpen;
@@ -169,7 +173,7 @@ function Catalog() {
     };
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, [loginOpen, editTargets.length, excelOpen, historyOpen]);
+  }, [loginOpen, confirmCancelBatch, editTargets.length, excelOpen, historyOpen]);
 
   function closeDetail() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) detail.current?.close();
@@ -414,6 +418,23 @@ function Catalog() {
     }
   }
 
+  function requestCancelBatch() {
+    if (selection.size > 0) {
+      setConfirmCancelBatch(true);
+      return;
+    }
+    setBatchMode(false);
+    setSelection(new Map());
+    setToolbarError('');
+  }
+
+  function confirmExitBatch() {
+    setConfirmCancelBatch(false);
+    setBatchMode(false);
+    setSelection(new Map());
+    setToolbarError('');
+  }
+
   function openSingleEdit(target: Product) {
     if (detail.current?.open) detail.current.close();
     setEditIsBatch(false);
@@ -526,9 +547,13 @@ function Catalog() {
                       aria-pressed={batchMode}
                       disabled={saving || !available}
                       onClick={() => {
-                        setBatchMode(current => !current);
-                        setSelection(new Map());
-                        setToolbarError('');
+                        if (batchMode) {
+                          requestCancelBatch();
+                        } else {
+                          setBatchMode(true);
+                          setSelection(new Map());
+                          setToolbarError('');
+                        }
                       }}
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -728,17 +753,27 @@ function Catalog() {
           <strong aria-live="polite">
             {selection.size === 1 ? '1 producto seleccionado' : `${selection.size} productos seleccionados`}
           </strong>
-          <Button
-            type="button"
-            className="sup-btn-primary"
-            disabled={!selection.size || saving}
-            onClick={() => {
-              setEditIsBatch(true);
-              setEditTargets([...selection.values()]);
-            }}
-          >
-            Asignar ubicación
-          </Button>
+          <div className="sup-floating-bar-actions">
+            <Button
+              type="button"
+              className="sup-bar-cancel"
+              disabled={saving}
+              onClick={requestCancelBatch}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              className="sup-btn-primary"
+              disabled={!selection.size || saving}
+              onClick={() => {
+                setEditIsBatch(true);
+                setEditTargets([...selection.values()]);
+              }}
+            >
+              Asignar ubicación
+            </Button>
+          </div>
         </div>
       )}
 
@@ -801,6 +836,13 @@ function Catalog() {
         filters={historyFilters}
         onChangeFilters={setHistoryFilters}
         onClose={() => setHistoryOpen(false)}
+      />
+
+      <ConfirmCancelBatchDialog
+        open={confirmCancelBatch}
+        count={selection.size}
+        onConfirm={confirmExitBatch}
+        onClose={() => setConfirmCancelBatch(false)}
       />
 
       {/* LoginDialog mounted LAST so showModal() renders on top of any open editor dialog */}

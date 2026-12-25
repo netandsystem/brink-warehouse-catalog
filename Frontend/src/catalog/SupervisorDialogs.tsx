@@ -887,3 +887,56 @@ export function HistoryDialog({
     </dialog>
   );
 }
+
+export function ConfirmCancelBatchDialog({
+  open,
+  count,
+  onConfirm,
+  onClose
+}: {
+  open: boolean;
+  count: number;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    else if (!open && el.open) el.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="sup-dialog sup-dialog-sm"
+      aria-labelledby="supCancelBatchTitle"
+      onClick={event => backdropClose(event, onClose)}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+    >
+      <div className="sup-dialog-head">
+        <h2 id="supCancelBatchTitle">¿Descartar la selección?</h2>
+        <Button type="button" className="modal-close" aria-label="Cerrar" onClick={onClose}>
+          {closeIcon}
+        </Button>
+      </div>
+      <div className="sup-dialog-body">
+        <p className="sup-dialog-intro">
+          Se desmarcarán{' '}
+          <strong>{count === 1 ? '1 producto seleccionado' : `${count} productos seleccionados`}</strong>{' '}
+          y saldrás del modo de edición masiva.
+        </p>
+        <div className="sup-dialog-actions">
+          <Button type="button" className="sup-btn-secondary" autoFocus onClick={onClose}>
+            Seguir seleccionando
+          </Button>
+          <Button type="button" className="sup-btn-primary" onClick={onConfirm}>
+            Descartar selección
+          </Button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
