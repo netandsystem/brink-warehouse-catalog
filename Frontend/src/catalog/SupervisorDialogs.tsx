@@ -654,6 +654,22 @@ export type HistoryFilters = {
   page: number;
 };
 
+function HistoryLocationCells({ loc }: { loc?: Location | null }) {
+  if (!loc?.aisle) {
+    return <span className="sup-history-diff-empty">Sin ubicación</span>;
+  }
+  return (
+    <span className="sup-history-loc-grid">
+      {fields.map(([key, label]) => (
+        <span className="sup-history-loc-cell" key={key}>
+          <small>{label}</small>
+          <strong>{loc[key] ?? '—'}</strong>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function HistoryDialog({
   open,
   loading,
@@ -806,16 +822,35 @@ export function HistoryDialog({
 
             <div className="sup-history-list">
               {rows.map(row => (
-                <div className="sup-history-row" key={row.id}>
-                  <div>
+                <article className="sup-history-card" key={row.id}>
+                  <div className="sup-history-card-head">
                     <strong className="sup-history-sku">{row.sku}</strong>
-                    <span> · {formatLocation(row.before)} → {formatLocation(row.after)}</span>
+                    <span className="sup-history-card-time">
+                      {row.changedAtUtc
+                        ? new Date(row.changedAtUtc).toLocaleString('es-VE', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })
+                        : 'Sin fecha'}
+                    </span>
                   </div>
-                  <small>
-                    Cédula {row.changedBy || 'no disponible'} ·{' '}
-                    {row.changedAtUtc ? new Date(row.changedAtUtc).toLocaleString('es-VE') : 'Fecha no disponible'}
-                  </small>
-                </div>
+                  <div className="sup-history-diff">
+                    <div className="sup-history-diff-row is-before">
+                      <span className="sup-history-diff-tag">Antes</span>
+                      <HistoryLocationCells loc={row.before} />
+                    </div>
+                    <div className="sup-history-diff-row is-after">
+                      <span className="sup-history-diff-tag">Después</span>
+                      <HistoryLocationCells loc={row.after} />
+                    </div>
+                  </div>
+                  <div className="sup-history-card-foot">
+                    <span>Cédula {row.changedBy || 'no disponible'}</span>
+                  </div>
+                </article>
               ))}
             </div>
           </>
