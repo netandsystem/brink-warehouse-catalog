@@ -197,8 +197,11 @@ export function LocationEditDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const [dialogEl, setDialogEl] = useState<HTMLDialogElement | null>(null);
   const [values, setValues] = useState<Location>({});
+  const [initialValues, setInitialValues] = useState<Location>({});
   const [versions, setVersions] = useState<Record<string, string | null>>({});
   const [feedback, setFeedback] = useState('');
+  const [noChangesTip, setNoChangesTip] = useState(false);
+  const noChangesTimer = useRef<number | undefined>(undefined);
   const [conflictInfo, setConflictInfo] = useState<{
     message: string;
     latest: Map<string, Product['location'] | null>;
@@ -221,19 +224,33 @@ export function LocationEditDialog({
 
   useEffect(() => {
     if (!open) return;
-    setValues(batch ? {} : {
+    const initial: Location = batch ? {} : {
       warehouse: products[0]?.location?.warehouse ?? '',
       aisle: products[0]?.location?.aisle ?? '',
       bin: products[0]?.location?.bin ?? '',
       level: products[0]?.location?.level ?? ''
-    });
+    };
+    setValues(initial);
+    setInitialValues(initial);
     const nextVersions: Record<string, string | null> = {};
     for (const p of products) nextVersions[p.sku] = p.location?.version ?? null;
     setVersions(nextVersions);
     setFeedback('');
+    setNoChangesTip(false);
+    window.clearTimeout(noChangesTimer.current);
     setConflictInfo(null);
     pendingRetryAfterReauth.current = false;
   }, [targetKey, batch]);
+
+  useEffect(() => () => window.clearTimeout(noChangesTimer.current), []);
+
+  const hasChanges = batch
+    ? fields.some(([key]) => Boolean(values[key]?.trim()))
+    : fields.some(([key]) => {
+        const curr = values[key]?.trim() ?? '';
+        const orig = initialValues[key]?.trim() ?? '';
+        return (key === 'aisle' ? curr.toUpperCase() : curr) !== (key === 'aisle' ? orig.toUpperCase() : orig);
+      });
 
   function buildRows(overrideVersions?: Record<string, string | null>): { rows?: LocationInput[]; error?: string } {
     const activeVersions = overrideVersions ?? versions;
@@ -314,12 +331,14 @@ export function LocationEditDialog({
     setVersions(nextVersions);
     if (!batch && products[0]) {
       const latest = conflictInfo.latest.get(products[0].sku);
-      setValues({
+      const synced: Location = {
         warehouse: latest?.warehouse ?? '',
         aisle: latest?.aisle ?? '',
         bin: latest?.bin ?? '',
         level: latest?.level ?? ''
-      });
+      };
+      setValues(synced);
+      setInitialValues(synced);
     }
     setConflictInfo(null);
     setFeedback('Ubicación vigente cargada. Puedes editar y guardar.');
@@ -337,6 +356,13 @@ export function LocationEditDialog({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!hasChanges) {
+      setNoChangesTip(true);
+      window.clearTimeout(noChangesTimer.current);
+      noChangesTimer.current = window.setTimeout(() => setNoChangesTip(false), 2400);
+      return;
+    }
+    setNoChangesTip(false);
     await attemptSave();
   }
 
@@ -402,7 +428,10 @@ export function LocationEditDialog({
                 disabled={saving}
                 autoFocus={index === 0}
                 portalContainer={dialogEl}
-                onChange={next => setValues(current => ({ ...current, [key]: next }))}
+                onChange={next => {
+                  setValues(current => ({ ...current, [key]: next }));
+                  setNoChangesTip(false);
+                }}
               />
             </div>
           ))}
@@ -416,7 +445,10 @@ export function LocationEditDialog({
               type="button"
               className="sup-clear-link"
               disabled={saving}
-              onClick={() => setValues({ warehouse: '', aisle: '', bin: '', level: '' })}
+              onClick={() => {
+                setValues({ warehouse: '', aisle: '', bin: '', level: '' });
+                setNoChangesTip(false);
+              }}
             >
               Quitar ubicación
             </button>
@@ -425,9 +457,21 @@ export function LocationEditDialog({
             <Button type="button" className="sup-btn-secondary" disabled={saving} onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit" className="sup-btn-primary" disabled={saving}>
-              {saving ? 'Guardando…' : batch ? `Guardar en ${products.length}` : 'Guardar'}
-            </Button>
+            <div className="sup-save-wrap">
+              {noChangesTip && !hasChanges && (
+                <div className="sup-save-bubble" role="status" aria-live="polite">
+                  No se han hecho cambios
+                </div>
+              )}
+              <Button
+                type="submit"
+                className={'sup-btn-primary' + (!hasChanges && !saving ? ' is-unchanged' : '')}
+                disabled={saving}
+                aria-disabled={saving || !hasChanges}
+              >
+                {saving ? 'Guardando…' : batch ? `Guardar en ${products.length}` : 'Guardar'}
+              </Button>
+            </div>
           </div>
         </div>
       </form>

@@ -1235,8 +1235,75 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   color: #ffffff;
 }
 
-.sup-btn-primary:hover:not(:disabled) {
+.sup-btn-primary:hover:not(:disabled):not(.is-unchanged) {
   background: #a81911;
+}
+
+.sup-btn-primary.is-unchanged {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sup-save-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.sup-save-bubble {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  right: 0;
+  z-index: 20;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #19242e;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+}
+
+.sup-save-bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  right: 22px;
+  border: 5px solid transparent;
+  border-top-color: #19242e;
+}
+
+:root[data-theme="dark"] .sup-save-bubble {
+  background: #f0f1f4;
+  color: #19242e;
+}
+
+:root[data-theme="dark"] .sup-save-bubble::after {
+  border-top-color: #f0f1f4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .sup-save-bubble {
+    background: #f0f1f4;
+    color: #19242e;
+  }
+
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .sup-save-bubble::after {
+    border-top-color: #f0f1f4;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sup-save-bubble {
+    animation: sup-bubble-in 160ms ease-out both;
+  }
+
+  @keyframes sup-bubble-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 }
 
 .sup-btn-secondary {
