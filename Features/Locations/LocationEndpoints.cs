@@ -28,27 +28,105 @@ internal static class LocationEndpoints
             var saintPage = await catalog.SearchAsync(query, pageNumber, cancellationToken);
             var enriched = await locations.EnrichAsync(saintPage, cancellationToken);
             var rows = enriched.Products.Where(x => missing != true || x.Location is null).Select(x => new LocationRow(x.Sku,
-                x.Description, x.Location?.Aisle, x.Location?.Bin, x.Location?.Level, x.Location?.Version)).ToArray();
+                x.Description, x.Location?.Warehouse, x.Location?.Aisle, x.Location?.Bin, x.Location?.Level, x.Location?.Version)).ToArray();
             return Results.Ok(new { rows, page = pageNumber, hasMore = saintPage.HasMore, locationsAvailable = enriched.LocationsAvailable });
         }
         catch (SqlException) { return Results.StatusCode(503); }
     }
 
-    private static async Task<IResult> GetHistoryAsync(int? page, WarehouseDb? db, CancellationToken cancellationToken)
+    private const int HistoryPageSize = 100;
+
+    private static async Task<IResult> GetHistoryAsync(int? page, string? sku, string? from, string? to,
+        WarehouseDb? db, CancellationToken cancellationToken)
     {
         if (db is null) return Results.StatusCode(503);
         var pageNumber = page ?? 1;
-        if (pageNumber is < 1 or > 10000) return Results.BadRequest();
+        var skuPrefix = (sku ?? "").Trim();
+        if (pageNumber is < 1 or > 10000 || skuPrefix.Length > 80) return Results.BadRequest();
+        if (!TryParseHistoryRange(from, to, out var fromUtc, out var toUtc, out var rangeError))
+            return Results.BadRequest(new { error = rangeError });
         try
         {
-            var rows = await db.LocationChanges.AsNoTracking().OrderByDescending(x => x.ChangedAtUtc).ThenByDescending(x => x.Id)
-                .Skip((pageNumber - 1) * 100).Take(100).Select(x => new LocationHistoryRow(x.Id, x.Sku, x.ChangedBy, x.ChangedAtUtc,
-                    x.BeforeAisle == null ? null : new LocationValues(x.BeforeAisle, x.BeforeBin!, x.BeforeLevel!),
-                    x.AfterAisle == null ? null : new LocationValues(x.AfterAisle, x.AfterBin!, x.AfterLevel!))).ToArrayAsync(cancellationToken);
-            return Results.Ok(new { rows, page = pageNumber, hasMore = rows.Length == 100 });
+            IQueryable<LocationChange> query = db.LocationChanges.AsNoTracking();
+            if (skuPrefix.Length > 0)
+            {
+                var pattern = EscapeLike(skuPrefix) + "%";
+                query = query.Where(x => EF.Functions.Like(x.Sku, pattern, "~"));
+            }
+            if (fromUtc.HasValue) query = query.Where(x => x.ChangedAtUtc >= fromUtc.Value);
+            if (toUtc.HasValue) query = query.Where(x => x.ChangedAtUtc < toUtc.Value);
+
+            var rows = await query
+                .OrderByDescending(x => x.ChangedAtUtc)
+                .ThenByDescending(x => x.Id)
+                .Skip((pageNumber - 1) * HistoryPageSize)
+                .Take(HistoryPageSize + 1)
+                .Select(x => new LocationHistoryRow(x.Id, x.Sku, x.ChangedBy, x.ChangedAtUtc,
+                    x.BeforeAisle == null ? null : new LocationValues(x.BeforeWarehouse, x.BeforeAisle, x.BeforeBin!, x.BeforeLevel!),
+                    x.AfterAisle == null ? null : new LocationValues(x.AfterWarehouse, x.AfterAisle, x.AfterBin!, x.AfterLevel!)))
+                .ToArrayAsync(cancellationToken);
+            var hasMore = rows.Length > HistoryPageSize;
+            if (hasMore) rows = rows[..HistoryPageSize];
+            return Results.Ok(new { rows, page = pageNumber, hasMore });
         }
         catch (SqlException) { return Results.StatusCode(503); }
     }
+
+    internal static bool TryParseHistoryRange(string? from, string? to, out DateTime? fromUtc, out DateTime? toUtc, out string? error)
+    {
+        fromUtc = null;
+        toUtc = null;
+        error = null;
+        if (!string.IsNullOrWhiteSpace(from))
+        {
+            if (!TryParseHistoryBoundary(from.Trim(), isUpperBound: false, out var parsedFrom))
+            {
+                error = "La fecha inicial no es válida.";
+                return false;
+            }
+            fromUtc = parsedFrom;
+        }
+        if (!string.IsNullOrWhiteSpace(to))
+        {
+            if (!TryParseHistoryBoundary(to.Trim(), isUpperBound: true, out var parsedTo))
+            {
+                error = "La fecha final no es válida.";
+                return false;
+            }
+            toUtc = parsedTo;
+        }
+        if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value >= toUtc.Value)
+        {
+            error = "La fecha inicial debe ser anterior a la fecha final.";
+            return false;
+        }
+        return true;
+    }
+
+    private static bool TryParseHistoryBoundary(string raw, bool isUpperBound, out DateTime utcValue)
+    {
+        utcValue = default;
+        if (raw.Length == 10 && DateOnly.TryParseExact(raw, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var dateOnly))
+        {
+            var target = isUpperBound ? dateOnly.AddDays(1) : dateOnly;
+            utcValue = target.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            return true;
+        }
+        if (DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var dto))
+        {
+            utcValue = dto.UtcDateTime;
+            return true;
+        }
+        return false;
+    }
+
+    internal static string EscapeLike(string value) => value
+        .Replace("~", "~~", StringComparison.Ordinal)
+        .Replace("%", "~%", StringComparison.Ordinal)
+        .Replace("_", "~_", StringComparison.Ordinal)
+        .Replace("[", "~[", StringComparison.Ordinal);
 
     private static async Task<IResult> PreviewAsync(LocationBatchRequest request, SaintCatalog catalog, WarehouseDb? db,
         IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)
@@ -72,7 +150,7 @@ internal static class LocationEndpoints
             var submittedSku = input?.Sku?.Trim() ?? "";
             var sku = canonical.FirstOrDefault(x => string.Equals(x, submittedSku, StringComparison.OrdinalIgnoreCase)) ?? submittedSku;
             current.TryGetValue(sku, out var before);
-            var after = MakeValues(input?.Aisle, input?.Bin, input?.Level, out var error);
+            var after = MakeValues(input?.Warehouse, input?.Aisle, input?.Bin, input?.Level, out var error);
             if (sku.Length == 0 || !canonical.Contains(sku)) error = "SKU desconocido.";
             else if (!seen.Add(sku)) error = "SKU duplicado en la solicitud.";
             return new LocationPreviewRow(sku, Values(before), after, error, error is null && !Equal(before, after), before is null ? null : Convert.ToBase64String(before.Version));
@@ -96,8 +174,9 @@ internal static class LocationEndpoints
             if (row?.Sku is null || !canonical.Contains(row.Sku.Trim())) return Results.BadRequest(new { error = "SKU vacío o desconocido." });
             var sku = canonical.First(x => string.Equals(x, row.Sku.Trim(), StringComparison.OrdinalIgnoreCase));
             if (!seen.Add(sku)) return Results.BadRequest(new { error = "SKU duplicado." });
-            var values = MakeValues(row.Aisle, row.Bin, row.Level, out var error);
-            if (error is not null) return Results.BadRequest(new { error });
+            var values = row.UndoChangeId.HasValue ? LegacyValues(row) : MakeValues(row.Warehouse, row.Aisle, row.Bin, row.Level, out _);
+            _ = MakeValues(row.Warehouse, row.Aisle, row.Bin, row.Level, out var error);
+            if (error is not null && !row.UndoChangeId.HasValue) return Results.BadRequest(new { error });
             byte[]? version = null;
             if (row.ExpectedVersion is not null)
             {
@@ -112,7 +191,7 @@ internal static class LocationEndpoints
         try
         {
             // An undo that restores a deleted row must also verify its last audit entry.
-            var restoresDeleted = parsed.Any(x => x.Row.ExpectedDeletionId.HasValue);
+            var restoresDeleted = parsed.Any(x => x.Row.ExpectedDeletionId.HasValue || x.Row.UndoChangeId.HasValue);
             await using var transaction = restoresDeleted
                 ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
                 : await db.Database.BeginTransactionAsync(cancellationToken);
@@ -127,12 +206,21 @@ internal static class LocationEndpoints
                 latestChanges = await db.LocationChanges.Where(x => deletedSkus.Contains(x.Sku)).GroupBy(x => x.Sku)
                     .Select(group => new { Sku = group.Key, Id = group.Max(x => x.Id) })
                     .ToDictionaryAsync(x => x.Sku, x => x.Id, StringComparer.OrdinalIgnoreCase, cancellationToken);
+            var undoIds = parsed.Where(x => x.Row.UndoChangeId.HasValue).Select(x => x.Row.UndoChangeId!.Value).ToArray();
+            var undoAudits = await db.LocationChanges.AsNoTracking().Where(x => undoIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
             foreach (var (input, after, version) in parsed)
             {
                 var sku = input.Sku!.Trim();
                 current.TryGetValue(sku, out var before);
                 if (before is null && version is not null || before is not null && (version is null || !before.Version.SequenceEqual(version)))
                     return Results.Conflict(new { error = "La ubicación cambió desde la vista previa.", sku });
+                if (input.UndoChangeId is long undoId)
+                {
+                    if (!undoAudits.TryGetValue(undoId, out var prior) || prior.Sku != sku || prior.ChangedBy != actor ||
+                        prior.BeforeWarehouse != after?.Warehouse || prior.BeforeAisle != after?.Aisle || prior.BeforeBin != after?.Bin || prior.BeforeLevel != after?.Level ||
+                        !await db.LocationChanges.Where(x => x.Sku == sku).AllAsync(x => x.Id <= undoId, cancellationToken))
+                        return Results.Conflict(new { error = "No se pudo restaurar la ubicación anterior.", sku });
+                }
                 if (input.ExpectedDeletionId is long deletionId)
                 {
                     if (before is not null || !latestChanges.TryGetValue(sku, out var lastChange) || lastChange != deletionId)
@@ -149,11 +237,12 @@ internal static class LocationEndpoints
                 }
                 else if (before is null)
                 {
-                    saved = new ProductLocation { Sku = sku, Aisle = after.Aisle, Bin = after.Bin, Level = after.Level };
+                    saved = new ProductLocation { Sku = sku, Warehouse = after.Warehouse, Aisle = after.Aisle, Bin = after.Bin, Level = after.Level };
                     db.Locations.Add(saved);
                 }
-                else { before.Aisle = after.Aisle; before.Bin = after.Bin; before.Level = after.Level; }
+                else { before.Warehouse = after.Warehouse; before.Aisle = after.Aisle; before.Bin = after.Bin; before.Level = after.Level; }
                 var audit = new LocationChange { Sku = sku, ChangedBy = actor, ChangedAtUtc = DateTime.UtcNow,
+                    BeforeWarehouse = old?.Warehouse, AfterWarehouse = after?.Warehouse,
                     BeforeAisle = old?.Aisle, BeforeBin = old?.Bin, BeforeLevel = old?.Level,
                     AfterAisle = after?.Aisle, AfterBin = after?.Bin, AfterLevel = after?.Level };
                 db.LocationChanges.Add(audit);
@@ -163,7 +252,7 @@ internal static class LocationEndpoints
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             var undoRows = undo.Select(x => new LocationInput(x.Sku, x.Old?.Aisle, x.Old?.Bin, x.Old?.Level,
-                x.Saved is null ? null : Convert.ToBase64String(x.Saved.Version), x.Saved is null ? x.Audit.Id : null));
+                x.Saved is null ? null : Convert.ToBase64String(x.Saved.Version), x.Saved is null ? x.Audit.Id : null, x.Old?.Warehouse, x.Audit.Id));
             return Results.Ok(new { successCount, undoRows });
         }
         catch (DbUpdateConcurrencyException) { return Results.Conflict(new { error = "La ubicación cambió desde la vista previa." }); }
@@ -184,24 +273,26 @@ internal static class LocationEndpoints
         catch (AntiforgeryValidationException) { return false; }
     }
 
-    private static LocationValues? MakeValues(string? aisle, string? bin, string? level, out string? error)
+    internal static LocationValues? MakeValues(string? warehouse, string? aisle, string? bin, string? level, out string? error)
     {
         error = null;
-        var allBlank = string.IsNullOrWhiteSpace(aisle) && string.IsNullOrWhiteSpace(bin) && string.IsNullOrWhiteSpace(level);
+        var allBlank = string.IsNullOrWhiteSpace(warehouse) && string.IsNullOrWhiteSpace(aisle) && string.IsNullOrWhiteSpace(bin) && string.IsNullOrWhiteSpace(level);
         if (allBlank) return null;
-        var values = new[] { aisle?.Trim(), bin?.Trim(), level?.Trim() };
-        if (values.Any(string.IsNullOrWhiteSpace) || values.Any(x => x!.Length > 32)) { error = "Pasillo, casilla y nivel deben tener entre 1 y 32 caracteres."; return null; }
-        return new LocationValues(values[0]!, values[1]!, values[2]!);
+        var values = new[] { warehouse?.Trim(), aisle?.Trim()?.ToUpperInvariant(), bin?.Trim(), level?.Trim() };
+        if (values.Any(string.IsNullOrWhiteSpace) || values.Any(x => x!.Length > 32)) { error = "Completa almacén, pasillo, casilla y nivel."; return null; }
+        if (!new[] { "1", "2", "3" }.Contains(values[0]) || !new[] { "A", "B", "C" }.Contains(values[1]) || !Enumerable.Range(1, 50).Select(x => x.ToString()).Contains(values[2]) || !Enumerable.Range(1, 50).Select(x => x.ToString()).Contains(values[3])) { error = "Selecciona valores válidos para la ubicación."; return null; }
+        return new LocationValues(values[0], values[1]!, values[2]!, values[3]!);
     }
 
-    private static LocationValues? Values(ProductLocation? x) => x is null ? null : new(x.Aisle, x.Bin, x.Level);
-    private static bool Equal(ProductLocation? x, LocationValues? y) => x is null ? y is null : y is not null && x.Aisle == y.Aisle && x.Bin == y.Bin && x.Level == y.Level;
+    private static LocationValues? LegacyValues(LocationInput x) => x.Aisle is null && x.Bin is null && x.Level is null ? null : new(x.Warehouse, x.Aisle!, x.Bin!, x.Level!);
+    private static LocationValues? Values(ProductLocation? x) => x is null ? null : new(x.Warehouse, x.Aisle, x.Bin, x.Level);
+    private static bool Equal(ProductLocation? x, LocationValues? y) => x is null ? y is null : y is not null && x.Warehouse == y.Warehouse && x.Aisle == y.Aisle && x.Bin == y.Bin && x.Level == y.Level;
 
     internal sealed record LocationBatchRequest(List<LocationInput?>? Rows);
-    internal sealed record LocationInput(string? Sku, string? Aisle, string? Bin, string? Level, string? ExpectedVersion = null, long? ExpectedDeletionId = null);
-    internal sealed record LocationValues(string Aisle, string Bin, string Level);
+    internal sealed record LocationInput(string? Sku, string? Aisle, string? Bin, string? Level, string? ExpectedVersion = null, long? ExpectedDeletionId = null, string? Warehouse = null, long? UndoChangeId = null);
+    internal sealed record LocationValues(string? Warehouse, string Aisle, string Bin, string Level);
     internal sealed record LocationPreviewRow(string Sku, LocationValues? Before, LocationValues? After, string? Error, bool Changed, string? ExpectedVersion);
-    internal sealed record LocationRow(string Sku, string Description, string? Aisle, string? Bin, string? Level, string? Version);
+    internal sealed record LocationRow(string Sku, string Description, string? Warehouse, string? Aisle, string? Bin, string? Level, string? Version);
     internal sealed record LocationHistoryRow(long Id, string Sku, string ChangedBy, DateTime ChangedAtUtc, LocationValues? Before, LocationValues? After)
     {
         public DateTime ChangedAtUtc { get; } = DateTime.SpecifyKind(ChangedAtUtc, DateTimeKind.Utc);

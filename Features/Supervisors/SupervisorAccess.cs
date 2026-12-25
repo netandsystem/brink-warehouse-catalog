@@ -104,6 +104,87 @@ internal static class SupervisorCedula
     }
 }
 
+internal static class SupervisorSessionPolicy
+{
+    public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan StandardAbsoluteTimeout = TimeSpan.FromHours(8);
+    public static readonly TimeSpan PersistentAbsoluteTimeout = TimeSpan.FromDays(30);
+    public static readonly TimeSpan ActivityRefreshInterval = TimeSpan.FromSeconds(30);
+
+    public const string PersistentClaim = "session_persistent";
+    public const string AbsoluteExpiryClaim = "session_abs_exp";
+    public const string LastActivityClaim = "session_last_activity";
+
+    public static (ClaimsPrincipal Principal, AuthenticationProperties Properties, DateTimeOffset ExpiresAtUtc) CreateTicket(
+        Supervisor supervisor, SupervisorSettings settings, bool rememberDevice, DateTimeOffset now)
+    {
+        var expiresAtUtc = rememberDevice ? now.Add(PersistentAbsoluteTimeout) : now.Add(StandardAbsoluteTimeout);
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, supervisor.Cedula),
+            new(ClaimTypes.Role, "Supervisor"),
+            new("supervisor_version", supervisor.SecurityVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new("settings_version", settings.SecurityVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new(PersistentClaim, rememberDevice ? "true" : "false"),
+            new(AbsoluteExpiryClaim, expiresAtUtc.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture))
+        };
+        if (!rememberDevice)
+            claims.Add(new(LastActivityClaim, now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "SupervisorCookie"));
+        var properties = new AuthenticationProperties
+        {
+            IsPersistent = rememberDevice,
+            AllowRefresh = !rememberDevice,
+            IssuedUtc = now,
+            ExpiresUtc = expiresAtUtc
+        };
+        return (principal, properties, expiresAtUtc);
+    }
+
+    public static SessionEvaluation Evaluate(ClaimsPrincipal? principal, DateTimeOffset now, bool isPassiveCheck)
+    {
+        if (principal?.Identity?.IsAuthenticated != true)
+            return SessionEvaluation.Rejected();
+
+        var persistent = string.Equals(principal.FindFirstValue(PersistentClaim), "true", StringComparison.Ordinal);
+        if (!long.TryParse(principal.FindFirstValue(AbsoluteExpiryClaim), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var absUnix))
+            return SessionEvaluation.Rejected();
+
+        var absExp = DateTimeOffset.FromUnixTimeSeconds(absUnix);
+        if (now >= absExp)
+            return SessionEvaluation.Rejected();
+
+        if (persistent)
+            return SessionEvaluation.Valid(persistent: true, absExp, refreshedPrincipal: null);
+
+        if (!long.TryParse(principal.FindFirstValue(LastActivityClaim), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var lastActivityUnix))
+            return SessionEvaluation.Rejected();
+
+        var lastActivity = DateTimeOffset.FromUnixTimeSeconds(lastActivityUnix);
+        if (now - lastActivity > IdleTimeout)
+            return SessionEvaluation.Rejected();
+
+        if (isPassiveCheck || (now - lastActivity) < ActivityRefreshInterval)
+            return SessionEvaluation.Valid(persistent: false, absExp, refreshedPrincipal: null);
+
+        var updatedClaims = principal.Claims
+            .Where(c => c.Type != LastActivityClaim)
+            .Append(new Claim(LastActivityClaim, now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var refreshed = new ClaimsPrincipal(new ClaimsIdentity(updatedClaims, principal.Identity.AuthenticationType));
+        return SessionEvaluation.Valid(persistent: false, absExp, refreshedPrincipal: refreshed);
+    }
+
+    internal readonly record struct SessionEvaluation(bool IsValid, bool Persistent, DateTimeOffset AbsoluteExpiresUtc, ClaimsPrincipal? RefreshedPrincipal)
+    {
+        public static SessionEvaluation Rejected() => new(false, false, default, null);
+        public static SessionEvaluation Valid(bool persistent, DateTimeOffset absExp, ClaimsPrincipal? refreshedPrincipal) =>
+            new(true, persistent, absExp, refreshedPrincipal);
+    }
+}
+
 internal static class SupervisorAccessRegistration
 {
     public static IServiceCollection AddSupervisorAccessCore(this IServiceCollection services, bool allowHttp)
@@ -124,7 +205,7 @@ internal static class SupervisorAccessRegistration
             options.Cookie.HttpOnly = true;
             options.Cookie.SameSite = SameSiteMode.Strict;
             options.Cookie.SecurePolicy = securePolicy;
-            options.ExpireTimeSpan = TimeSpan.FromHours(8);
+            options.ExpireTimeSpan = SupervisorSessionPolicy.StandardAbsoluteTimeout;
             options.SlidingExpiration = false;
             options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
             options.Events.OnValidatePrincipal = async context =>
@@ -134,6 +215,19 @@ internal static class SupervisorAccessRegistration
                     !int.TryParse(context.Principal.FindFirstValue("settings_version"), out var settingsVersion))
                 { context.RejectPrincipal(); return; }
 
+                var timeProvider = context.HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+                var now = timeProvider.GetUtcNow();
+                var isPassiveCheck = HttpMethods.IsGet(context.Request.Method) &&
+                    context.Request.Path.Equals("/api/supervisor/session", StringComparison.OrdinalIgnoreCase);
+
+                var evaluation = SupervisorSessionPolicy.Evaluate(context.Principal, now, isPassiveCheck);
+                if (!evaluation.IsValid)
+                {
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync("SupervisorCookie");
+                    return;
+                }
+
                 var cedula = context.Principal.FindFirstValue(ClaimTypes.NameIdentifier);
                 var db = context.HttpContext.RequestServices.GetService(typeof(WarehouseDb)) as WarehouseDb;
                 if (cedula is null || db is null) { context.RejectPrincipal(); return; }
@@ -142,9 +236,22 @@ internal static class SupervisorAccessRegistration
                     var supervisor = await db.Supervisors.AsNoTracking().SingleOrDefaultAsync(x => x.Cedula == cedula, context.HttpContext.RequestAborted);
                     var settings = await db.SupervisorSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Id == 1, context.HttpContext.RequestAborted);
                     if (supervisor is not { IsEnabled: true } || supervisor.SecurityVersion != version || settings?.SecurityVersion != settingsVersion)
+                    {
                         context.RejectPrincipal();
+                        await context.HttpContext.SignOutAsync("SupervisorCookie");
+                        return;
+                    }
                 }
-                catch (Exception ex) when (ex is SqlException or InvalidOperationException) { context.RejectPrincipal(); }
+                catch (Exception ex) when (ex is SqlException or InvalidOperationException) { context.RejectPrincipal(); return; }
+
+                if (evaluation.RefreshedPrincipal is not null)
+                {
+                    context.ReplacePrincipal(evaluation.RefreshedPrincipal);
+                    context.Properties.IsPersistent = false;
+                    context.Properties.AllowRefresh = true;
+                    context.Properties.ExpiresUtc = evaluation.AbsoluteExpiresUtc;
+                    context.ShouldRenew = true;
+                }
             };
         });
         services.AddAuthorization(options => options.AddPolicy("Supervisor", policy =>

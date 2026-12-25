@@ -2,6 +2,7 @@ using System.Net;
 using Serilog;
 using Brink.WarehouseCatalog;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using IpNetwork = System.Net.IPNetwork;
@@ -27,7 +28,7 @@ builder.Services.AddScoped<Locations>();
 var allowSupervisorHttp = builder.Configuration.GetValue<bool>("Supervisor:AllowHttp");
 SupervisorEndpoints.AddSupervisorAccess(builder.Services, allowSupervisorHttp);
 
-var refreshSeconds = builder.Configuration.GetValue<int?>("Catalog:RefreshIntervalSeconds") ?? 30;
+var refreshSeconds = builder.Configuration.GetValue<int?>("Catalog:RefreshIntervalSeconds") ?? 120;
 if (refreshSeconds is < 5 or > 3600)
     throw new InvalidOperationException("Catalog:RefreshIntervalSeconds debe estar entre 5 y 3600.");
 
@@ -120,6 +121,17 @@ app.MapGet("/health", (HttpContext context) =>
         ? Results.Ok(new { status = "healthy" })
         : Results.NotFound());
 
+if (app.Environment.IsDevelopment())
+{
+    var frontend = Path.Combine(app.Environment.ContentRootPath, "Frontend", "dist");
+    if (Directory.Exists(frontend))
+    {
+        var files = new PhysicalFileProvider(frontend);
+        app.Lifetime.ApplicationStopped.Register(files.Dispose);
+        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+        app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+    }
+}
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();

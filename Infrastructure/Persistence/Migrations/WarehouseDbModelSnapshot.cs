@@ -42,6 +42,10 @@ namespace Brink.WarehouseCatalog.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
+                    b.Property<string>("AfterWarehouse")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<string>("BeforeAisle")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -51,6 +55,10 @@ namespace Brink.WarehouseCatalog.Migrations
                         .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("BeforeLevel")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("BeforeWarehouse")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
@@ -70,6 +78,9 @@ namespace Brink.WarehouseCatalog.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ChangedAtUtc");
+
+                    b.HasIndex("Sku", "ChangedAtUtc", "Id")
+                        .IsDescending(false, true, true);
 
                     b.ToTable("LocationChanges", (string)null);
                 });
@@ -100,6 +111,10 @@ namespace Brink.WarehouseCatalog.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
+
+                    b.Property<string>("Warehouse")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.HasKey("Sku");
 

@@ -1,3 +1,12 @@
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /src/Frontend
+RUN npm install --global pnpm@11.25.0
+COPY Frontend/package.json Frontend/pnpm-lock.yaml Frontend/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY Frontend/ ./
+COPY wwwroot/ /src/wwwroot/
+RUN pnpm build
+
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY Brink.WarehouseCatalog.csproj .
@@ -6,6 +15,7 @@ COPY Program.cs ./
 COPY Features/ ./Features/
 COPY Infrastructure/ ./Infrastructure/
 COPY wwwroot/ ./wwwroot/
+COPY --from=frontend /src/Frontend/dist/ ./wwwroot/
 RUN dotnet publish --configuration Release --no-restore --output /out
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
