@@ -46,6 +46,20 @@ public sealed class LocationModelTests
         Assert.Contains("2026-12-23T14:30:00Z", json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void NewLocationsRequireFourValidFieldsAndNormalizeAisles()
+    {
+        var valid = LocationEndpoints.MakeValues("2", "b", "12", "1", out var error);
+        Assert.Null(error);
+        Assert.Equal("B", valid!.Aisle);
+        Assert.Equal("2", valid.Warehouse);
+        Assert.Null(LocationEndpoints.MakeValues(null, "A", "1", "1", out error));
+        Assert.NotNull(error);
+        Assert.Null(LocationEndpoints.MakeValues("1", "9", "1", "1", out error));
+        Assert.NotNull(error);
+        Assert.Null(LocationEndpoints.MakeValues(null, null, null, null, out error));
+        Assert.Null(error);
+    }
     private sealed class ModelContext(DbContextOptions<ModelContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) => Locations.Configure(modelBuilder);

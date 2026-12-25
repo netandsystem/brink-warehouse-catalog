@@ -20,7 +20,7 @@ public sealed class WarehouseMigrationTests
         var pendingChanges = db.Database.HasPendingModelChanges();
 
         // 3. Verificar: el esquema nuevo incluye acceso, ubicaciones y auditoría sin depender de Saint.
-        Assert.Single(db.Database.GetMigrations());
+        Assert.Contains(db.Database.GetMigrations(), name => name.EndsWith("_AddLocationWarehouse", StringComparison.Ordinal));
         Assert.False(pendingChanges);
         Assert.Contains("rowversion", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("SAPROD", sql, StringComparison.OrdinalIgnoreCase);

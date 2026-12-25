@@ -62,7 +62,7 @@ async function readLocationWorkbook(file) {
     const strings = entries.has("xl/sharedStrings.xml")
       ? [...(await readXml("xl/sharedStrings.xml")).querySelectorAll("si")].map(readText) : [];
     return Array.from(worksheet.querySelectorAll("sheetData row"), row => {
-      const values = ["", "", "", ""];
+      const values = ["", "", "", "", ""];
       for (const cell of row.querySelectorAll("c")) {
         if (cell.querySelector("f")) throw new Error("La hoja contiene fórmulas. Copia y pega solo los valores.");
         const column = cell.getAttribute("r")?.replace(/\d/g, "");
@@ -71,14 +71,14 @@ async function readLocationWorkbook(file) {
         const value = type === "s" ? strings[Number(raw)] : type === "inlineStr" ? readText(cell) : raw;
         if (value === undefined || type === "e") throw invalid();
         if (!value.trim()) continue;
-        if (!/^[A-D]$/.test(column)) throw new Error("Usa únicamente las cuatro columnas de la plantilla.");
+        if (!/^[A-E]$/.test(column)) throw new Error("Usa únicamente las cinco columnas de la plantilla.");
         values[column.charCodeAt(0) - 65] = value;
       }
       return values;
     });
   } catch (error) {
     if (error.message === "La hoja contiene fórmulas. Copia y pega solo los valores."
-      || error.message === "Usa únicamente las cuatro columnas de la plantilla.") throw error;
+      || error.message === "Usa únicamente las cinco columnas de la plantilla.") throw error;
     throw invalid();
   }
 }
@@ -88,27 +88,29 @@ function parseLocationRows(entries, requireHeader) {
     cells: cells.map(cell => cell.trim()),
     number: index + 1
   })).filter(row => row.cells.some(Boolean));
-  const hasHeader = rows[0]?.cells.map(cell => cell.toLowerCase()).join("|") === "sku|pasillo|casilla|nivel";
+  const hasHeader = rows[0]?.cells.map(cell => cell.toLowerCase()).join("|") === "sku|almacén|pasillo|casilla|nivel" || rows[0]?.cells.map(cell => cell.toLowerCase()).join("|") === "sku|almacen|pasillo|casilla|nivel";
   if (hasHeader) rows.shift();
-  else if (requireHeader) throw new Error("Usa los encabezados SKU, Pasillo, Casilla y Nivel en ese orden.");
+  else if (requireHeader) throw new Error("Usa los encabezados SKU, Almacén, Pasillo, Casilla y Nivel en ese orden.");
   if (!rows.length || rows.length > 500) throw new Error("Incluye entre 1 y 500 filas con SKU.");
   const seen = new Set();
   return rows.map(({ cells, number }) => {
-    const [sku, aisle, bin, level] = cells;
-    const filled = [aisle, bin, level].filter(Boolean).length;
+    const [sku, warehouse, rawAisle, bin, level] = cells;
+    const aisle = rawAisle?.toUpperCase();
+    const filled = [warehouse, aisle, bin, level].filter(Boolean).length;
     const invalidOption = [
+      ["Almacén", warehouse, locationOptions.warehouse],
       ["Pasillo", aisle, locationOptions.aisle],
       ["Casilla", bin, locationOptions.bin],
       ["Nivel", level, locationOptions.level]
     ].find(([, value, options]) => value && !options.includes(value));
     if (invalidOption) {
-      throw new Error(`Fila ${number}: ${invalidOption[0].toLowerCase()} debe ser un número del 1 al 50.`);
+      throw new Error(`Fila ${number}: ${invalidOption[0].toLowerCase()} no está entre las opciones permitidas.`);
     }
-    if (!sku || cells.length !== 4 || sku.length > 80 || (filled !== 0 && filled !== 3) || cells.slice(1).some(cell => cell.length > 32)) {
-      throw new Error(`Fila ${number}: indica un SKU y completa los tres campos de ubicación o déjalos todos vacíos.`);
+    if (!sku || cells.length !== 5 || sku.length > 80 || (filled !== 0 && filled !== 4) || cells.slice(1).some(cell => cell.length > 32)) {
+      throw new Error(`Fila ${number}: indica un SKU y completa los cuatro campos de ubicación o déjalos todos vacíos.`);
     }
     if (seen.has(sku.toUpperCase())) throw new Error(`Fila ${number}: el SKU ${sku} está repetido.`);
     seen.add(sku.toUpperCase());
-    return { sku, aisle, bin, level };
+    return { sku, warehouse, aisle, bin, level };
   });
 }

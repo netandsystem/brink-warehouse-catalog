@@ -27,8 +27,8 @@
     }
     return response;
   };
-  const fields = [["aisle", "Pasillo"], ["bin", "Casilla"], ["level", "Nivel"]];
-  const formatLocation = (value) => value?.aisle ? `Pasillo ${value.aisle}, casilla ${value.bin}, nivel ${value.level}` : "Sin ubicación";
+  const fields = [["warehouse", "Almacén"], ["aisle", "Pasillo"], ["bin", "Casilla"], ["level", "Nivel"]];
+  const formatLocation = (value) => value?.aisle ? `Almacén ${value.warehouse || "—"}, pasillo ${value.aisle}, casilla ${value.bin}, nivel ${value.level}` : "Sin ubicación";
   const dialog = $("locationDialog");
   let visible = [];
   let batchMode = false;
@@ -123,7 +123,7 @@
         const caption = document.createElement("small");
         caption.textContent = label;
         const text = document.createElement("strong");
-        text.textContent = product[key];
+        text.textContent = product[key] ?? "—";
         value.append(caption, text);
         route.append(value);
       }
@@ -220,7 +220,7 @@
     form.className = "location-editor";
     if (batch) {
       const help = document.createElement("p");
-      help.textContent = "Deja en blanco los campos que quieras conservar. Si un producto no tiene ubicación, completa los tres campos.";
+      help.textContent = "Deja en blanco los campos que quieras conservar. Si un producto no tiene ubicación, completa los cuatro campos.";
       form.append(help);
     } else form.append(productTitle(products[0]));
 
@@ -235,7 +235,8 @@
       input.maxLength = 32;
       input.autocomplete = "off";
       input.value = batch ? "" : products[0][key] ?? "";
-      input.setAttribute("inputmode", "numeric");
+      input.setAttribute("inputmode", key === "aisle" ? "text" : "numeric");
+      if (key === "aisle") input.setAttribute("autocapitalize", "characters");
       input.setAttribute("role", "combobox");
       input.setAttribute("aria-autocomplete", "list");
       input.setAttribute("aria-expanded", "false");
@@ -264,7 +265,7 @@
       }
 
       function renderList() {
-        matches = locationOptions[key].filter(value => showingAll || value.includes(input.value.trim()));
+        matches = locationOptions[key].filter(value => showingAll || value.toLowerCase().includes(input.value.trim().toLowerCase()));
         list.replaceChildren();
         if (!matches.length) {
           const empty = document.createElement("p");
@@ -374,10 +375,9 @@
     form.onsubmit = async event => {
       event.preventDefault();
       if (saving) return;
-      const values = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+      const values = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, key === "aisle" ? value.trim().toUpperCase() : value.trim()]));
       const invalid = fields.find(([key]) => values[key] &&
-        !locationOptions[key].includes(values[key]) &&
-        !(!batch && values[key] === (products[0][key] ?? "")));
+        !locationOptions[key].includes(values[key]));
       if (invalid) {
         feedback.textContent = `Selecciona una opción válida para ${invalid[1].toLowerCase()}.`;
         return;
@@ -391,16 +391,18 @@
       ])), product.version));
       const incomplete = rows.find(row => {
         const filled = fields.filter(([key]) => row[key]).length;
-        return filled !== 3 && (batch || filled !== 0);
+        return filled !== 4 && (batch || filled !== 0);
       });
       if (incomplete) {
-        feedback.textContent = `Completa pasillo, casilla y nivel del SKU ${incomplete.sku}.`;
+        feedback.textContent = `Completa almacén, pasillo, casilla y nivel del SKU ${incomplete.sku}.`;
         return;
       }
       if (!batch && !products[0].aisle && fields.every(([key]) => !values[key])) {
         feedback.textContent = "El producto ya está sin ubicación.";
         return;
       }
+      const invalidRow = rows.find(row => fields.some(([key]) => row[key] && !locationOptions[key].includes(row[key])));
+      if (invalidRow) { feedback.textContent = `Selecciona valores válidos para el SKU ${invalidRow.sku}.`; return; }
       await saveLocations(rows, feedback, save, "save");
     };
     return form;

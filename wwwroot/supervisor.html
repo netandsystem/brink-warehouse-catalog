@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#cd2117">
   <title>Ubicaciones · Brink Despacho</title>
-  <link rel="stylesheet" href="/supervisor/supervisor.css">
-  <script src="/supervisor/location-options.js" defer></script>
-  <script src="/supervisor/excel.js" defer></script>
-  <script src="/supervisor/supervisor.js" defer></script>
+  <link rel="stylesheet" href="/supervisor/supervisor.css?v=28">
+  <script src="/supervisor/location-options.js?v=28" defer></script>
+  <script src="/supervisor/excel.js?v=28" defer></script>
+  <script src="/supervisor/supervisor.js?v=28" defer></script>
 </head>
 <body>
   <header class="topbar"><a class="brand" href="/">BRINK <span>Despacho</span></a><a class="back-to-catalog" href="/"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Volver al catálogo</a></header>
@@ -66,12 +66,12 @@
     </dialog>
     <template id="excelTemplate">
       <p>Usa la primera hoja de un archivo .xlsx con una fila por producto y estos encabezados.</p>
-      <table class="excel-example"><thead><tr><th>SKU</th><th>Pasillo</th><th>Casilla</th><th>Nivel</th></tr></thead>
-        <tbody><tr><td>10021</td><td>A</td><td>04</td><td>2</td></tr><tr><td>10032</td><td>B</td><td>12</td><td>1</td></tr></tbody></table>
-      <p>Usa formato Texto para conservar ceros como en «04». Admite hasta 500 SKU sin repetir. Para quitar una ubicación, deja en blanco pasillo, casilla y nivel.</p>
+      <table class="excel-example"><thead><tr><th>SKU</th><th>Almacén</th><th>Pasillo</th><th>Casilla</th><th>Nivel</th></tr></thead>
+        <tbody><tr><td>10021</td><td>1</td><td>A</td><td>4</td><td>2</td></tr><tr><td>10032</td><td>2</td><td>B</td><td>12</td><td>1</td></tr></tbody></table>
+      <p>Almacén: 1 a 3; pasillo: A, B o C; casilla y nivel: 1 a 50. Admite hasta 500 SKU sin repetir. Para quitar una ubicación, deja en blanco almacén, pasillo, casilla y nivel.</p>
       <a class="template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>Descargar plantilla Excel</a>
       <label>Archivo de Excel<input id="excelFile" type="file" accept=".xlsx"></label>
-      <details><summary>O pegar filas desde Excel</summary><label for="excelPaste">Filas de Excel</label><textarea id="excelPaste" rows="4" spellcheck="false" placeholder="Pega las cuatro columnas aquí"></textarea></details>
+      <details><summary>O pegar filas desde Excel</summary><label for="excelPaste">Filas de Excel</label><textarea id="excelPaste" rows="4" spellcheck="false" placeholder="Pega las cinco columnas aquí"></textarea></details>
       <p id="excelStatus" role="status"></p>
       <ul id="excelErrors" class="excel-errors" hidden></ul>
       <button id="importButton" class="primary" disabled>Importar</button>

@@ -209,7 +209,7 @@ button.dense-thumb { cursor: zoom-in; }
 .product-location { color: var(--catalog-route); font-variant-numeric: tabular-nums; }
 .location-values {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   padding: 8px;
@@ -256,7 +256,7 @@ button.dense-thumb { cursor: zoom-in; }
   .location-cell { grid-area: location; }
   .location-values { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .location-step {
-    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-columns: 55px minmax(0, 1fr);
     align-items: baseline;
     gap: 4px;
     line-height: 20px;
@@ -270,7 +270,7 @@ button.dense-thumb { cursor: zoom-in; }
   .thumb-slot { width: 48px; height: 48px; }
   .row-open-btn { font-size: 16px; }
   .location-values { padding-inline: 6px; }
-  .location-step { grid-template-columns: 42px minmax(0, 1fr); }
+  .location-step { grid-template-columns: 48px minmax(0, 1fr); }
   .location-step small { font-size: 11px; }
 }
 

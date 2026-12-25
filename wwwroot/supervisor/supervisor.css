@@ -270,13 +270,13 @@ main { max-width: 1072px; padding-bottom: 130px; }
 .product-button:focus-visible { outline-offset: -3px; }
 .product-button[aria-pressed=true], .product-row .location-editor { background: #fff6f3; }
 .sku, .route small { display: block; color: var(--muted); font-size: 13px; font-weight: 500; }
-.route { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.route { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
 .route strong { display: block; overflow-wrap: anywhere; }
 .unassigned, .row-action { color: #99231d; font-size: 14px; }
 .unassigned { display: block; }
 .row-action { justify-self: end; }
 .product-row .location-editor { padding: 16px; }
-.location-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.location-fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
 .location-fields input { margin-top: 5px; min-height: 44px; }
 .form-actions { justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
 .form-feedback:empty { display: none; }
@@ -347,7 +347,7 @@ dialog p, dialog label, dialog summary { font-size: 14px; }
   gap: 8px;
 }
 .route:not(.unassigned) {
-  grid-template-columns: minmax(0,1fr) 14px minmax(0,1fr) 14px minmax(0,1fr);
+  grid-template-columns: minmax(0,1fr) 14px minmax(0,1fr) 14px minmax(0,1fr) 14px minmax(0,1fr);
   align-items: center;
   gap: 5px;
 }
@@ -416,3 +416,11 @@ dialog p, dialog label, dialog summary { font-size: 14px; }
 
 .product-list { overflow: visible; }
 .product-row:focus-within { position: relative; z-index: 4; }
+
+@media (max-width: 650px) {
+  .location-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .route:not(.unassigned) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+  .route .ui-icon { display: none; }
+  .excel-example { font-size: 12px; }
+  .excel-example td, .excel-example th { padding: 4px; }
+}

@@ -651,7 +651,7 @@
       transform: translate(-50%, 0);
     }
   </style>
-  <link rel="stylesheet" href="/catalog/catalog.css?v=27" />
+  <link rel="stylesheet" href="/catalog/catalog.css?v=28" />
 </head>
 <body>
   <div class="app-root">
@@ -895,6 +895,8 @@
 
   <template id="locationTemplate">
     <span class="location-values">
+      <span class="location-step"><small>Almacén</small><strong data-warehouse></strong></span>
+      <svg class="location-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       <span class="location-step"><small>Pasillo</small><strong data-aisle></strong></span>
       <svg class="location-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       <span class="location-step"><small>Casilla</small><strong data-bin></strong></span>
@@ -1074,6 +1076,7 @@
       }
 
       const values = document.getElementById("locationTemplate").content.cloneNode(true);
+      values.querySelector("[data-warehouse]").textContent = location.warehouse ?? "—";
       values.querySelector("[data-aisle]").textContent = location.aisle;
       values.querySelector("[data-bin]").textContent = location.bin;
       values.querySelector("[data-level]").textContent = location.level;
