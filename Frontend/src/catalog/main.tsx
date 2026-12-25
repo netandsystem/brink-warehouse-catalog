@@ -14,6 +14,7 @@ import {
   HistoryDialog,
   LocationEditDialog,
   LoginDialog,
+  type HistoryFilters,
   type HistoryRow,
   type SaveOutcome
 } from './SupervisorDialogs';
@@ -58,9 +59,12 @@ function Catalog() {
   const [editIsBatch, setEditIsBatch] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyFilters, setHistoryFilters] = useState<HistoryFilters>({ sku: '', dateFrom: '', dateTo: '', page: 1 });
   const [historyRows, setHistoryRows] = useState<HistoryRow[]>([]);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState(false);
+  const [historyValidationError, setHistoryValidationError] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
@@ -336,25 +340,63 @@ function Catalog() {
     return result;
   }
 
-  async function openHistory() {
-    setHistoryOpen(true);
+  useEffect(() => {
+    if (!historyOpen || !supervisor.session) return;
+    if (historyFilters.dateFrom && historyFilters.dateTo && historyFilters.dateFrom > historyFilters.dateTo) {
+      setHistoryValidationError('La fecha "Desde" no puede ser mayor que "Hasta".');
+      setHistoryRows([]);
+      setHistoryHasMore(false);
+      setHistoryLoading(false);
+      return;
+    }
+    setHistoryValidationError('');
+
+    const controller = new AbortController();
     setHistoryLoading(true);
     setHistoryError(false);
-    try {
-      const { response, expired } = await supervisor.request('/locations/history');
-      if (expired) {
-        setHistoryOpen(false);
-        handleSessionExpiredDuringOperation(false);
-        return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ page: String(historyFilters.page) });
+        const sku = historyFilters.sku.trim();
+        if (sku) params.set('sku', sku);
+        if (historyFilters.dateFrom) {
+          const [y, m, d] = historyFilters.dateFrom.split('-').map(Number);
+          params.set('from', new Date(y, m - 1, d, 0, 0, 0, 0).toISOString());
+        }
+        if (historyFilters.dateTo) {
+          const [y, m, d] = historyFilters.dateTo.split('-').map(Number);
+          params.set('to', new Date(y, m - 1, d + 1, 0, 0, 0, 0).toISOString());
+        }
+
+        const { response, expired } = await supervisor.request('/locations/history?' + params, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (expired) {
+          setHistoryOpen(false);
+          handleSessionExpiredDuringOperation(false);
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const payload = await response.json();
+        if (controller.signal.aborted) return;
+        setHistoryRows(payload.rows ?? []);
+        setHistoryHasMore(Boolean(payload.hasMore));
+      } catch {
+        if (!controller.signal.aborted) setHistoryError(true);
+      } finally {
+        if (!controller.signal.aborted) setHistoryLoading(false);
       }
-      if (!response.ok) throw new Error();
-      const payload = await response.json();
-      setHistoryRows(payload.rows ?? []);
-    } catch {
-      setHistoryError(true);
-    } finally {
-      setHistoryLoading(false);
-    }
+    }, historyFilters.sku.trim() ? 250 : 0);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [historyOpen, supervisor.session, historyFilters]);
+
+  function openHistory() {
+    setHistoryFilters({ sku: '', dateFrom: '', dateTo: '', page: 1 });
+    setHistoryOpen(true);
   }
 
   function togglePick(items: Product[], forceChecked?: boolean) {
@@ -752,7 +794,12 @@ function Catalog() {
         open={historyOpen}
         loading={historyLoading}
         error={historyError}
+        validationError={historyValidationError}
         rows={historyRows}
+        page={historyFilters.page}
+        hasMore={historyHasMore}
+        filters={historyFilters}
+        onChangeFilters={setHistoryFilters}
         onClose={() => setHistoryOpen(false)}
       />
 

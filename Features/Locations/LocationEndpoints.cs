@@ -34,21 +34,99 @@ internal static class LocationEndpoints
         catch (SqlException) { return Results.StatusCode(503); }
     }
 
-    private static async Task<IResult> GetHistoryAsync(int? page, WarehouseDb? db, CancellationToken cancellationToken)
+    private const int HistoryPageSize = 100;
+
+    private static async Task<IResult> GetHistoryAsync(int? page, string? sku, string? from, string? to,
+        WarehouseDb? db, CancellationToken cancellationToken)
     {
         if (db is null) return Results.StatusCode(503);
         var pageNumber = page ?? 1;
-        if (pageNumber is < 1 or > 10000) return Results.BadRequest();
+        var skuPrefix = (sku ?? "").Trim();
+        if (pageNumber is < 1 or > 10000 || skuPrefix.Length > 80) return Results.BadRequest();
+        if (!TryParseHistoryRange(from, to, out var fromUtc, out var toUtc, out var rangeError))
+            return Results.BadRequest(new { error = rangeError });
         try
         {
-            var rows = await db.LocationChanges.AsNoTracking().OrderByDescending(x => x.ChangedAtUtc).ThenByDescending(x => x.Id)
-                .Skip((pageNumber - 1) * 100).Take(100).Select(x => new LocationHistoryRow(x.Id, x.Sku, x.ChangedBy, x.ChangedAtUtc,
+            IQueryable<LocationChange> query = db.LocationChanges.AsNoTracking();
+            if (skuPrefix.Length > 0)
+            {
+                var pattern = EscapeLike(skuPrefix) + "%";
+                query = query.Where(x => EF.Functions.Like(x.Sku, pattern, "~"));
+            }
+            if (fromUtc.HasValue) query = query.Where(x => x.ChangedAtUtc >= fromUtc.Value);
+            if (toUtc.HasValue) query = query.Where(x => x.ChangedAtUtc < toUtc.Value);
+
+            var rows = await query
+                .OrderByDescending(x => x.ChangedAtUtc)
+                .ThenByDescending(x => x.Id)
+                .Skip((pageNumber - 1) * HistoryPageSize)
+                .Take(HistoryPageSize + 1)
+                .Select(x => new LocationHistoryRow(x.Id, x.Sku, x.ChangedBy, x.ChangedAtUtc,
                     x.BeforeAisle == null ? null : new LocationValues(x.BeforeWarehouse, x.BeforeAisle, x.BeforeBin!, x.BeforeLevel!),
-                    x.AfterAisle == null ? null : new LocationValues(x.AfterWarehouse, x.AfterAisle, x.AfterBin!, x.AfterLevel!))).ToArrayAsync(cancellationToken);
-            return Results.Ok(new { rows, page = pageNumber, hasMore = rows.Length == 100 });
+                    x.AfterAisle == null ? null : new LocationValues(x.AfterWarehouse, x.AfterAisle, x.AfterBin!, x.AfterLevel!)))
+                .ToArrayAsync(cancellationToken);
+            var hasMore = rows.Length > HistoryPageSize;
+            if (hasMore) rows = rows[..HistoryPageSize];
+            return Results.Ok(new { rows, page = pageNumber, hasMore });
         }
         catch (SqlException) { return Results.StatusCode(503); }
     }
+
+    internal static bool TryParseHistoryRange(string? from, string? to, out DateTime? fromUtc, out DateTime? toUtc, out string? error)
+    {
+        fromUtc = null;
+        toUtc = null;
+        error = null;
+        if (!string.IsNullOrWhiteSpace(from))
+        {
+            if (!TryParseHistoryBoundary(from.Trim(), isUpperBound: false, out var parsedFrom))
+            {
+                error = "La fecha inicial no es válida.";
+                return false;
+            }
+            fromUtc = parsedFrom;
+        }
+        if (!string.IsNullOrWhiteSpace(to))
+        {
+            if (!TryParseHistoryBoundary(to.Trim(), isUpperBound: true, out var parsedTo))
+            {
+                error = "La fecha final no es válida.";
+                return false;
+            }
+            toUtc = parsedTo;
+        }
+        if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value >= toUtc.Value)
+        {
+            error = "La fecha inicial debe ser anterior a la fecha final.";
+            return false;
+        }
+        return true;
+    }
+
+    private static bool TryParseHistoryBoundary(string raw, bool isUpperBound, out DateTime utcValue)
+    {
+        utcValue = default;
+        if (raw.Length == 10 && DateOnly.TryParseExact(raw, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var dateOnly))
+        {
+            var target = isUpperBound ? dateOnly.AddDays(1) : dateOnly;
+            utcValue = target.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            return true;
+        }
+        if (DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var dto))
+        {
+            utcValue = dto.UtcDateTime;
+            return true;
+        }
+        return false;
+    }
+
+    internal static string EscapeLike(string value) => value
+        .Replace("~", "~~", StringComparison.Ordinal)
+        .Replace("%", "~%", StringComparison.Ordinal)
+        .Replace("_", "~_", StringComparison.Ordinal)
+        .Replace("[", "~[", StringComparison.Ordinal);
 
     private static async Task<IResult> PreviewAsync(LocationBatchRequest request, SaintCatalog catalog, WarehouseDb? db,
         IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)

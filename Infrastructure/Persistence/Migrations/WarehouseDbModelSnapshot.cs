@@ -79,6 +79,9 @@ namespace Brink.WarehouseCatalog.Migrations
 
                     b.HasIndex("ChangedAtUtc");
 
+                    b.HasIndex("Sku", "ChangedAtUtc", "Id")
+                        .IsDescending(false, true, true);
+
                     b.ToTable("LocationChanges", (string)null);
                 });
 

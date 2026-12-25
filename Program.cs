@@ -28,7 +28,7 @@ builder.Services.AddScoped<Locations>();
 var allowSupervisorHttp = builder.Configuration.GetValue<bool>("Supervisor:AllowHttp");
 SupervisorEndpoints.AddSupervisorAccess(builder.Services, allowSupervisorHttp);
 
-var refreshSeconds = builder.Configuration.GetValue<int?>("Catalog:RefreshIntervalSeconds") ?? 30;
+var refreshSeconds = builder.Configuration.GetValue<int?>("Catalog:RefreshIntervalSeconds") ?? 120;
 if (refreshSeconds is < 5 or > 3600)
     throw new InvalidOperationException("Catalog:RefreshIntervalSeconds debe estar entre 5 y 3600.");
 

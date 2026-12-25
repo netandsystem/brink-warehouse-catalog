@@ -647,17 +647,34 @@ export function ExcelImportDialog({
   );
 }
 
+export type HistoryFilters = {
+  sku: string;
+  dateFrom: string;
+  dateTo: string;
+  page: number;
+};
+
 export function HistoryDialog({
   open,
   loading,
   error,
+  validationError,
   rows,
+  page,
+  hasMore,
+  filters,
+  onChangeFilters,
   onClose
 }: {
   open: boolean;
   loading: boolean;
   error: boolean;
+  validationError: string;
   rows: HistoryRow[];
+  page: number;
+  hasMore: boolean;
+  filters: HistoryFilters;
+  onChangeFilters: (next: HistoryFilters) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -668,6 +685,17 @@ export function HistoryDialog({
     if (open && !el.open) el.showModal();
     else if (!open && el.open) el.close();
   }, [open]);
+
+  const hasActiveFilters = Boolean(filters.sku.trim() || filters.dateFrom || filters.dateTo);
+
+  function setToday() {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const today = `${yyyy}-${mm}-${dd}`;
+    onChangeFilters({ ...filters, dateFrom: today, dateTo: today, page: 1 });
+  }
 
   return (
     <dialog
@@ -684,8 +712,63 @@ export function HistoryDialog({
         </Button>
       </div>
       <div className="sup-dialog-body">
-        {loading ? (
-          <p className="sup-dialog-intro">Cargando historial…</p>
+        <div className="sup-history-filters" role="search" aria-label="Filtrar historial de cambios">
+          <div className="sup-field sup-history-sku-field">
+            <label htmlFor="historySkuFilter">Código de producto (prefijo)</label>
+            <Input
+              id="historySkuFilter"
+              className="sup-input"
+              type="search"
+              maxLength={80}
+              placeholder="Ej. 10021…"
+              value={filters.sku}
+              onChange={event => onChangeFilters({ ...filters, sku: event.target.value, page: 1 })}
+            />
+          </div>
+          <div className="sup-history-date-row">
+            <div className="sup-field">
+              <label htmlFor="historyDateFrom">Desde</label>
+              <Input
+                id="historyDateFrom"
+                className="sup-input"
+                type="date"
+                max={filters.dateTo || undefined}
+                value={filters.dateFrom}
+                onChange={event => onChangeFilters({ ...filters, dateFrom: event.target.value, page: 1 })}
+              />
+            </div>
+            <div className="sup-field">
+              <label htmlFor="historyDateTo">Hasta</label>
+              <Input
+                id="historyDateTo"
+                className="sup-input"
+                type="date"
+                min={filters.dateFrom || undefined}
+                value={filters.dateTo}
+                onChange={event => onChangeFilters({ ...filters, dateTo: event.target.value, page: 1 })}
+              />
+            </div>
+          </div>
+          <div className="sup-history-filter-actions">
+            <Button type="button" className="sup-btn-secondary sup-btn-compact" onClick={setToday}>
+              Hoy
+            </Button>
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                className="sup-btn-ghost sup-btn-compact"
+                onClick={() => onChangeFilters({ sku: '', dateFrom: '', dateTo: '', page: 1 })}
+              >
+                Limpiar filtros
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {validationError ? (
+          <p className="sup-form-error" role="alert">{validationError}</p>
+        ) : loading ? (
+          <p className="sup-dialog-intro" role="status">Cargando historial…</p>
         ) : error ? (
           <p className="sup-form-error" role="alert">No se pudo cargar el historial de cambios.</p>
         ) : rows.length ? (
@@ -704,7 +787,33 @@ export function HistoryDialog({
             ))}
           </div>
         ) : (
-          <p className="sup-dialog-intro">Todavía no hay cambios registrados.</p>
+          <p className="sup-dialog-intro">
+            {hasActiveFilters ? 'No hay cambios que coincidan con los filtros aplicados.' : 'Todavía no hay cambios registrados.'}
+          </p>
+        )}
+
+        {(page > 1 || hasMore) && !validationError && (
+          <div className="sup-history-pager">
+            <span className="sup-history-page-info">Página {page}</span>
+            <div className="sup-dialog-actions-right">
+              <Button
+                type="button"
+                className="sup-btn-secondary sup-btn-compact"
+                disabled={loading || page <= 1}
+                onClick={() => onChangeFilters({ ...filters, page: page - 1 })}
+              >
+                Anterior
+              </Button>
+              <Button
+                type="button"
+                className="sup-btn-secondary sup-btn-compact"
+                disabled={loading || !hasMore}
+                onClick={() => onChangeFilters({ ...filters, page: page + 1 })}
+              >
+                Siguiente
+              </Button>
+            </div>
+          </div>
         )}
       </div>
     </dialog>

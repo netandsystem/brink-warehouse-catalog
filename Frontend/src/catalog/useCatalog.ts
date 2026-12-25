@@ -6,7 +6,7 @@ type CatalogPage = { products: Product[]; page: number; hasMore: boolean; images
 export function useCatalog() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const [interval, setIntervalSeconds] = useState(30);
+  const [interval, setIntervalSeconds] = useState(120);
   const [result, setResult] = useState<CatalogPage>();
   const [loading, setLoading] = useState(true);
   const [loadingList, setLoadingList] = useState(true);

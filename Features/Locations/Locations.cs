@@ -55,6 +55,8 @@ internal sealed class Locations(WarehouseDb db, ILogger<Locations> logger)
             foreach (var field in new[] { nameof(LocationChange.BeforeWarehouse), nameof(LocationChange.AfterWarehouse), nameof(LocationChange.BeforeAisle), nameof(LocationChange.BeforeBin), nameof(LocationChange.BeforeLevel), nameof(LocationChange.AfterAisle), nameof(LocationChange.AfterBin), nameof(LocationChange.AfterLevel) })
                 entity.Property<string?>(field).HasMaxLength(32);
             entity.HasIndex(x => x.ChangedAtUtc);
+            entity.HasIndex(x => new { x.Sku, x.ChangedAtUtc, x.Id })
+                .IsDescending(false, true, true);
         });
     }
 

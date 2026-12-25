@@ -60,6 +60,53 @@ public sealed class LocationModelTests
         Assert.Null(LocationEndpoints.MakeValues(null, null, null, null, out error));
         Assert.Null(error);
     }
+
+    /**
+     * Objetivo: Confirmar que LocationChanges define el índice compuesto por SKU y fecha
+     * descendente para búsquedas rápidas en el historial.
+     */
+    [Fact]
+    public void ConfiguresCompositeSkuHistoryIndexOnLocationChanges()
+    {
+        var options = new DbContextOptionsBuilder<ModelContext>().UseSqlServer("Server=localhost;Database=unused").Options;
+        using var db = new ModelContext(options);
+
+        var entity = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
+            .GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>(db)
+            .Model.FindEntityType(typeof(LocationChange));
+        Assert.NotNull(entity);
+
+        var composite = entity!.GetIndexes().SingleOrDefault(idx =>
+            idx.Properties.Select(p => p.Name).SequenceEqual(new[] { "Sku", "ChangedAtUtc", "Id" }));
+        Assert.NotNull(composite);
+        Assert.Equal(new[] { false, true, true }, composite!.IsDescending);
+    }
+
+    /**
+     * Objetivo: Validar el parseo de rangos de fecha (YYYY-MM-DD e ISO UTC) y escape LIKE
+     * para filtros del historial de cambios.
+     */
+    [Fact]
+    public void ParsesHistoryDateRangesAndEscapesLikeWildcards()
+    {
+        Assert.True(LocationEndpoints.TryParseHistoryRange("2026-12-25", "2026-12-25", out var fromUtc, out var toUtc, out var error));
+        Assert.Null(error);
+        Assert.Equal(new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc), fromUtc);
+        Assert.Equal(new DateTime(2026, 12, 26, 0, 0, 0, DateTimeKind.Utc), toUtc);
+
+        Assert.True(LocationEndpoints.TryParseHistoryRange("2026-12-25T04:00:00.000Z", "2026-12-26T04:00:00.000Z", out var isoFrom, out var isoTo, out error));
+        Assert.Null(error);
+        Assert.Equal(new DateTime(2026, 12, 25, 4, 0, 0, DateTimeKind.Utc), isoFrom);
+        Assert.Equal(new DateTime(2026, 12, 26, 4, 0, 0, DateTimeKind.Utc), isoTo);
+
+        Assert.False(LocationEndpoints.TryParseHistoryRange("2026-12-26", "2026-12-25", out _, out _, out error));
+        Assert.NotNull(error);
+        Assert.False(LocationEndpoints.TryParseHistoryRange("fecha-mala", null, out _, out _, out error));
+        Assert.NotNull(error);
+
+        Assert.Equal("A~%~_~[~~1", LocationEndpoints.EscapeLike("A%_[~1"));
+    }
+
     private sealed class ModelContext(DbContextOptions<ModelContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) => Locations.Configure(modelBuilder);
