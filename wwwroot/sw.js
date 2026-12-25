@@ -1,5 +1,5 @@
-const CACHE_NAME = "brink-warehouse-catalog-v19";
-const ASSETS = ["/", "/index.html", "/catalog/catalog.css", "/catalog/inter.woff2", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE_NAME = "brink-warehouse-catalog-v27";
+const ASSETS = ["/", "/index.html", "/catalog/catalog.css", "/catalog/inter.woff2", "/catalog/cascadia-mono.ttf", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 const sameApp = "brink-warehouse-catalog-";
 
 self.addEventListener("install", (event) => {

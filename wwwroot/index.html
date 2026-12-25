@@ -651,7 +651,7 @@
       transform: translate(-50%, 0);
     }
   </style>
-  <link rel="stylesheet" href="/catalog/catalog.css?v=19" />
+  <link rel="stylesheet" href="/catalog/catalog.css?v=27" />
 </head>
 <body>
   <div class="app-root">
@@ -672,6 +672,14 @@
               </div>
             </div>
             <div class="header-actions">
+              <details class="theme-menu">
+                <summary aria-label="Cambiar apariencia" title="Cambiar apariencia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg></summary>
+                <div class="theme-options" role="group" aria-label="Apariencia">
+                  <button type="button" data-theme-choice="light"><span aria-hidden="true">☀</span> Claro</button>
+                  <button type="button" data-theme-choice="dark"><span aria-hidden="true">☾</span> Oscuro</button>
+                  <button type="button" data-theme-choice="system"><span aria-hidden="true">◐</span> Sistema</button>
+                </div>
+              </details>
               <button id="liveSyncBtn" class="live-pill" type="button" title="Actualizar existencias ahora">
                 <span class="live-dot" aria-hidden="true"></span>
                 <span id="liveSyncLabel">En vivo · 30s</span>
@@ -911,6 +919,18 @@
     const liveSyncLabel = document.getElementById("liveSyncLabel");
     let imagesAvailable = null;
 
+    const themeMenu = document.querySelector(".theme-menu");
+    const themeChoices = document.querySelectorAll("[data-theme-choice]");
+    function setTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      themeChoices.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme)));
+      try { localStorage.setItem("catalog-theme", theme); } catch {}
+    }
+    let initialTheme = "system";
+    try { initialTheme = localStorage.getItem("catalog-theme") || "system"; } catch {}
+    setTheme(["light", "dark", "system"].includes(initialTheme) ? initialTheme : "system");
+    themeChoices.forEach(button => button.addEventListener("click", () => { setTheme(button.dataset.themeChoice); themeMenu.open = false; }));
+    document.addEventListener("click", event => { if (!themeMenu.contains(event.target)) themeMenu.open = false; });
     const dialog = document.getElementById("detailModal");
     const modalImage = document.getElementById("modalImg");
     const viewport = document.getElementById("modalImageViewport");
@@ -1097,7 +1117,16 @@
       });
     };
 
-    const closeModal = () => dialog.close();
+    const closeModal = () => {
+      if (!dialog.open || dialog.classList.contains("is-closing")) return;
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) { dialog.close(); return; }
+      dialog.classList.add("is-closing");
+      dialog.addEventListener("animationend", () => {
+        dialog.classList.remove("is-closing");
+        dialog.close();
+      }, { once: true });
+    };
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); closeModal(); });
     dialog.addEventListener("close", () => { selectedSku = null; selectedProduct = null; });
 
     const closeModalFromBackdrop = (event) => {
