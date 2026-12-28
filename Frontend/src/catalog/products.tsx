@@ -107,10 +107,16 @@ export function Packages({ product }: { product: Product }) {
 }
 
 export function Stock({ product, detail }: { product: Product; detail?: boolean }) {
+  const isOut = product.quantity <= 0;
   return (
-    <span className={cn(detail ? 'modal-stock' : 'dense-stock', product.quantity <= 0 && 'is-out')} aria-label="Existencias">
-      <span>{quantity.format(product.quantity)}</span>
-      <span className="stock-unit">UND</span>
+    <span className={cn(detail ? 'modal-stock' : 'dense-stock', isOut && 'is-out')} aria-label="Existencias">
+      <span className="stock-amount">
+        <span>{quantity.format(product.quantity)}</span>
+        <span className="stock-unit">UND</span>
+      </span>
+      <span className={cn('stock-badge', isOut ? 'is-out' : 'is-available')}>
+        {isOut ? 'Agotado' : 'Stock'}
+      </span>
     </span>
   );
 }
@@ -192,7 +198,11 @@ export function ProductList({
         <thead>
           <tr>
             {batchMode && <th scope="col" className="select-col" aria-label="Seleccionar" />}
-            {['Imagen', 'Código', 'Ubicación', 'Descripción'].map(label => <th scope="col" key={label}>{label}</th>)}
+            <th scope="col" className="image-col">Imagen</th>
+            <th scope="col" className="sku-col">Código</th>
+            <th scope="col" className="location-col">Ubicación</th>
+            <th scope="col" className="description-col">Descripción</th>
+            <th scope="col" className="stock-col">Disponibilidad</th>
           </tr>
         </thead>
         <tbody className="dense-rows" role="rowgroup">
@@ -242,8 +252,10 @@ export function ProductList({
                         <Highlight text={product.description || 'Sin descripción'} query={query} />
                       </span>
                     </div>
-                    <Stock product={product} />
                   </div>
+                </td>
+                <td className="stock-cell" role="cell">
+                  <Stock product={product} />
                 </td>
               </tr>
             );
