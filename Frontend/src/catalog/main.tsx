@@ -26,7 +26,6 @@ import {
   ProductList,
   ProductLocation,
   ProductPhoto,
-  quantity,
   Stock,
   type Product
 } from './products';
@@ -703,7 +702,6 @@ function Catalog() {
         {product && (
           <>
             <div className="modal-head">
-              <span className="modal-sku" id="modalSku">{product.sku}</span>
               <Button className="modal-close" type="button" onClick={closeDetail} aria-label="Cerrar" autoFocus>
                 {closeIcon}
               </Button>
@@ -723,18 +721,14 @@ function Catalog() {
             <div className="modal-body">
               <div className="modal-info">
                 <div className="modal-copy">
-                  {product.brand && <div className="modal-brand">{product.brand}</div>}
+                  <div className="modal-sku" id="modalSku">{product.sku}</div>
                   <div className="modal-desc" id="modalDesc">{product.description || product.sku}</div>
+                  {product.brand && <div className="modal-brand">{product.brand}</div>}
                   {product.description2 && <div className="modal-description-secondary">{product.description2}</div>}
                   <Packages product={product} />
                 </div>
                 <Stock product={product} detail />
               </div>
-              {product.requireBatchMultiples && (
-                <p className="modal-pack-rule">
-                  Venta en múltiplos de {quantity.format(product.quantityPerPackage)} unidades.
-                </p>
-              )}
             </div>
           </>
         )}
