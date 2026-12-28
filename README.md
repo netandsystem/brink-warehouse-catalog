@@ -93,10 +93,10 @@ docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors close-enro
 
 `set-password` necesita una terminal interactiva. Los comandos utilizan la conexión de ubicaciones configurada para el entorno y aplican primero las migraciones pendientes. Ejecuta las operaciones administrativas desde una consola accesible al operador responsable.
 
-En **Editar ubicaciones**, busque por SKU o descripción. Toque un producto, edite almacén, pasillo, casilla y nivel y pulse **Guardar**. Para quitar una ubicación, deje los cuatro campos vacíos y guarde.
+En **Editar ubicaciones**, busque por SKU o descripción. Toque un producto, edite almacén, estante, casilla y nivel y pulse **Guardar**. Para quitar una ubicación, deje los cuatro campos vacíos y guarde.
 
 - **Edición masiva** permite seleccionar productos en varias páginas y asignarles valores comunes. Los campos vacíos conservan su valor para cada producto.
-- **Importar Excel** acepta un archivo `.xlsx` de hasta 3 MB o filas pegadas desde Excel. Descargue la plantilla y use la primera hoja con los encabezados **SKU, Almacén, Pasillo, Casilla, Nivel**. Use almacén 1 a 3, pasillo A, B o C y casilla y nivel 1 a 50. Para quitar una ubicación, deje los cuatro campos vacíos. Cada lote admite hasta 500 SKU distintos. Corrija los errores indicados antes de pulsar **Importar**.
+- **Importar Excel** acepta un archivo `.xlsx` de hasta 3 MB o filas pegadas desde Excel. Descargue la plantilla y use la primera hoja con los encabezados **SKU, Almacén, Estante, Casilla, Nivel**. Use almacén 1 a 3, estante A, B o C y casilla y nivel 1 a 50. Para quitar una ubicación, deje los cuatro campos vacíos. Cada lote admite hasta 500 SKU distintos. Corrija los errores indicados antes de pulsar **Importar**.
 - **Deshacer** revierte el último guardado de la página mientras siga abierta. El guardado y su reversión quedan en el historial. Si otro supervisor modificó alguna de esas ubicaciones después del guardado, se rechaza la reversión completa.
 
 
@@ -181,4 +181,4 @@ En desarrollo, ASP.NET Core carga automáticamente `appsettings.Development.json
 ```
 
 Compila el frontend con `pnpm --dir Frontend build`, ejecuta `dotnet run --launch-profile "Local Saint"` y utiliza la IP del equipo para acceder desde la LAN. Cambia la subred y la ruta según tu entorno. Las variables de entorno del perfil o de la sesión tienen prioridad sobre este archivo; no guardes contraseñas en él sin protegerlas.
-Las opciones para almacén, pasillo, casilla y nivel se configuran en `Frontend/src/lib/location.ts`. Las ubicaciones existentes sin almacén muestran «—»; sus pasillos numéricos se conservan hasta que se editen. Al guardar, los cuatro valores deben estar en las listas.
+Las opciones para almacén, estante, casilla y nivel se configuran en `Frontend/src/lib/location.ts`. Las ubicaciones existentes sin almacén muestran «—»; sus estantes numéricos se conservan hasta que se editen. Al guardar, los cuatro valores deben estar en las listas.

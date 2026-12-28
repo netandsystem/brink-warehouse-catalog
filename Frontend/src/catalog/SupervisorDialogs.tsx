@@ -267,7 +267,7 @@ export function LocationEditDialog({
       }
       const filled = fields.filter(([key]) => row[key]).length;
       if (filled !== 4 && (batch || filled !== 0)) {
-        return { error: `Completa almacén, pasillo, casilla y nivel del SKU ${product.sku}.` };
+        return { error: `Completa almacén, estante, casilla y nivel del SKU ${product.sku}.` };
       }
       if (filled === 0 && !product.location?.aisle) {
         return { error: 'El producto ya está sin ubicación.' };
@@ -626,7 +626,7 @@ export function ExcelImportDialog({
           </tbody>
         </table>
         <p className="sup-dialog-hint">
-          Almacén: 1 a 3; pasillo: A, B o C; casilla y nivel: 1 a 50. Hasta 500 SKU sin repetir. Para quitar una ubicación, deja los cuatro campos en blanco.
+          Almacén: 1 a 3; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 500 SKU sin repetir. Para quitar una ubicación, deja los cuatro campos en blanco.
         </p>
         <a className="sup-template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>
           Descargar plantilla Excel
