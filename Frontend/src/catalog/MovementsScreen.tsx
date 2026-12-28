@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { quantity, type Product } from './products';
+import { closeIcon, quantity, type Product } from './products';
 
 export const movementOperations = [
   { code: 'FAC', label: 'Factura', tone: 'out' },
@@ -26,6 +26,7 @@ type MovementProductSummary = {
   description: string;
   brand?: string | null;
   quantity: number;
+  imageUrl?: string | null;
 };
 
 type MovementRow = {
@@ -95,12 +96,24 @@ export function MovementsScreen({
   const [data, setData] = useState<MovementsResponse>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [failedImageUrl, setFailedImageUrl] = useState<string>();
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const zoomDialog = useRef<HTMLDialogElement>(null);
 
   const invalidRange = Boolean(dateFrom && dateTo && dateFrom > dateTo);
 
   useEffect(() => {
     setPage(1);
+    setFailedImageUrl(undefined);
+    setZoomOpen(false);
   }, [sku]);
+
+  useEffect(() => {
+    const el = zoomDialog.current;
+    if (!el) return;
+    if (zoomOpen && !el.open) el.showModal();
+    else if (!zoomOpen && el.open) el.close();
+  }, [zoomOpen]);
 
   useEffect(() => {
     if (invalidRange) {
@@ -149,8 +162,11 @@ export function MovementsScreen({
     sku: initialProduct?.sku ?? sku,
     description: initialProduct?.description ?? sku,
     brand: initialProduct?.brand ?? null,
-    quantity: initialProduct?.quantity ?? 0
+    quantity: initialProduct?.quantity ?? 0,
+    imageUrl: initialProduct?.imageUrl ?? null
   };
+  const imageUrl = productSummary.imageUrl ?? initialProduct?.imageUrl ?? null;
+  const hasPhoto = Boolean(imageUrl && failedImageUrl !== imageUrl);
   const showStockBadge = data?.product !== undefined || initialProduct !== undefined;
   const isOut = productSummary.quantity <= 0;
 
@@ -210,12 +226,31 @@ export function MovementsScreen({
               </svg>
               <span>Catálogo</span>
             </Button>
-            <div className="movements-product-copy">
-              <div className="movements-product-eyebrow">
-                <span className="movements-product-sku">{productSummary.sku}</span>
-                {productSummary.brand && <span className="movements-brand-text">{productSummary.brand}</span>}
+
+            <div className="movements-product-identity">
+              {hasPhoto ? (
+                <button
+                  type="button"
+                  className="movements-product-thumb"
+                  aria-label={`Ampliar foto de ${productSummary.sku}`}
+                  onClick={() => setZoomOpen(true)}
+                >
+                  <img
+                    src={imageUrl!}
+                    alt={productSummary.description || productSummary.sku}
+                    onError={() => setFailedImageUrl(imageUrl!)}
+                  />
+                </button>
+              ) : (
+                <span className="movements-product-thumb is-empty" aria-hidden="true">Sin foto</span>
+              )}
+              <div className="movements-product-copy">
+                <div className="movements-product-eyebrow">
+                  <span className="movements-product-sku">{productSummary.sku}</span>
+                  {productSummary.brand && <span className="movements-brand-text">{productSummary.brand}</span>}
+                </div>
+                <h1 className="movements-product-title">{productSummary.description || productSummary.sku}</h1>
               </div>
-              <h1 className="movements-product-title">{productSummary.description || productSummary.sku}</h1>
             </div>
           </div>
 
@@ -483,6 +518,24 @@ export function MovementsScreen({
           </>
         )}
       </div>
+
+      <dialog
+        className="fullscreen-image"
+        ref={zoomDialog}
+        aria-label="Imagen del producto"
+        onClose={() => setZoomOpen(false)}
+      >
+        <Button className="modal-close" type="button" aria-label="Cerrar imagen" onClick={() => setZoomOpen(false)}>
+          {closeIcon}
+        </Button>
+        {hasPhoto && (
+          <img
+            src={imageUrl!}
+            alt={productSummary.description || productSummary.sku}
+            onClick={() => setZoomOpen(false)}
+          />
+        )}
+      </dialog>
     </main>
   );
 }

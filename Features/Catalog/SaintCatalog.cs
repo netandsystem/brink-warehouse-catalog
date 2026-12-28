@@ -159,6 +159,8 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
                 """);
         }
 
+        var (imageMap, _) = await images.ReadMapAsync(cancellationToken);
+
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
 
@@ -174,7 +176,9 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
                 var desc = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
                 var brand = reader.IsDBNull(2) ? null : reader.GetString(2).Trim();
                 if (string.IsNullOrEmpty(brand)) brand = null;
-                product = new MovementProductSummary(canonicalSku, desc, brand, reader.GetDecimal(3));
+                imageMap.TryGetValue(canonicalSku, out var fileName);
+                product = new MovementProductSummary(canonicalSku, desc, brand, reader.GetDecimal(3),
+                    fileName is null ? null : $"/product-images/{fileName}");
             }
         }
 
@@ -300,7 +304,7 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
 internal sealed record CatalogProduct(string Sku, string Description, string? Description2, decimal Quantity,
     int QuantityPerPackage, int? QuantityPerBulk, string? ImageUrl, ProductLocationView? Location = null, bool RequireBatchMultiples = false, string? Brand = null);
 internal sealed record CatalogPage(IReadOnlyList<CatalogProduct> Products, int Page, bool HasMore, bool ImagesAvailable, bool LocationsAvailable = false);
-internal sealed record MovementProductSummary(string Sku, string Description, string? Brand, decimal Quantity);
+internal sealed record MovementProductSummary(string Sku, string Description, string? Brand, decimal Quantity, string? ImageUrl = null);
 internal sealed record ProductMovement(string Sku, string Description, string Operation, string Document, DateTime IssuedAt,
     string? CustomerName, string? Seller, decimal Quantity);
 internal sealed record ProductMovementsPage(string Sku, MovementProductSummary? Product, IReadOnlyList<ProductMovement> Movements, int Page, bool HasMore);
