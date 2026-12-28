@@ -2526,44 +2526,69 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   }
 }
 
-/* Segmented Quick Date Presets */
+/* Quick Date Presets */
 .movements-preset-seg {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--mov-field-edge);
-  border-radius: 8px;
-  background: var(--mov-field-bg);
+  gap: 6px;
 }
 
 .movements-preset-seg-btn {
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--catalog-muted);
+  height: 32px;
+  border: 1px solid var(--mov-field-edge);
+  border-radius: 8px;
+  background: var(--catalog-paper);
+  color: var(--catalog-ink);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   cursor: pointer;
-  transition: background-color 130ms ease, color 130ms ease, box-shadow 130ms ease;
+  transition:
+    background-color 130ms ease,
+    border-color 130ms ease,
+    color 130ms ease,
+    box-shadow 130ms ease,
+    transform 90ms ease;
 }
 
 .movements-preset-seg-btn:hover {
-  color: var(--catalog-ink);
+  border-color: var(--catalog-route);
+  background: var(--catalog-route-bg);
+  color: var(--catalog-route);
+}
+
+.movements-preset-seg-btn:active {
+  transform: scale(0.97);
 }
 
 .movements-preset-seg-btn:focus-visible {
   outline: 2px solid #cd2117;
-  outline-offset: -1px;
+  outline-offset: 2px;
 }
 
 .movements-preset-seg-btn.is-active {
-  background: var(--catalog-paper);
-  color: var(--catalog-ink);
+  background: var(--catalog-route);
+  border-color: var(--catalog-route);
+  color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10);
+  box-shadow: 0 2px 6px rgba(24, 63, 86, 0.22);
+}
+
+:root[data-theme="dark"] .movements-preset-seg-btn.is-active {
+  background: #70c1bf;
+  border-color: #70c1bf;
+  color: #12161a;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .movements-preset-seg-btn.is-active {
+    background: #70c1bf;
+    border-color: #70c1bf;
+    color: #12161a;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  }
 }
 
 /* Open Borderless Operations Checklist */
