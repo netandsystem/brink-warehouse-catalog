@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { closeIcon, quantity, type Product } from './products';
 
@@ -48,11 +47,25 @@ type MovementsResponse = {
   hasMore: boolean;
 };
 
+const datePresets = [
+  { label: 'Hoy', days: 0 },
+  { label: '7d', days: 7 },
+  { label: '30d', days: 30 },
+  { label: '90d', days: 90 }
+] as const;
+
 function toDateInputValue(date: Date) {
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, '0');
   const dd = String(date.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
+}
+
+function getPresetRange(daysBack: number) {
+  const end = new Date();
+  const start = new Date();
+  start.setDate(end.getDate() - daysBack);
+  return { from: toDateInputValue(start), to: toDateInputValue(end) };
 }
 
 function formatIssuedDate(value: string) {
@@ -77,6 +90,10 @@ function formatSignedQuantity(value: number) {
   return formatted;
 }
 
+function isDesktopViewport() {
+  return typeof window !== 'undefined' && window.matchMedia('(min-width: 960px)').matches;
+}
+
 export function MovementsScreen({
   sku,
   initialProduct,
@@ -88,8 +105,8 @@ export function MovementsScreen({
 }) {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [datesOpenMobile, setDatesOpenMobile] = useState(false);
   const [selectedOps, setSelectedOps] = useState<OperationCode[]>([]);
+  const [filtersOpen, setFiltersOpen] = useState<boolean>(isDesktopViewport);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
 
@@ -171,8 +188,11 @@ export function MovementsScreen({
   const isOut = productSummary.quantity <= 0;
 
   const hasDateFilter = Boolean(dateFrom || dateTo);
-  const hasFilters = Boolean(hasDateFilter || selectedOps.length > 0);
+  const hasOpsFilter = selectedOps.length > 0;
+  const hasFilters = hasDateFilter || hasOpsFilter;
+  const activeFilterGroups = (hasDateFilter ? 1 : 0) + (hasOpsFilter ? 1 : 0);
   const rows = invalidRange ? [] : (data?.movements ?? []);
+  const currentPage = data?.page ?? page;
 
   const pageTotals = useMemo(() => {
     let entries = 0;
@@ -184,13 +204,13 @@ export function MovementsScreen({
     return { entries, exits, net: entries - exits };
   }, [rows]);
 
-  const dateToggleLabel = dateFrom && dateTo
+  const dateRangeLabel = dateFrom && dateTo
     ? `${formatShortDate(dateFrom)} – ${formatShortDate(dateTo)}`
     : dateFrom
       ? `Desde ${formatShortDate(dateFrom)}`
       : dateTo
         ? `Hasta ${formatShortDate(dateTo)}`
-        : 'Fecha';
+        : '';
 
   function toggleOperation(code: OperationCode) {
     setPage(1);
@@ -200,11 +220,15 @@ export function MovementsScreen({
   }
 
   function applyRangeDays(daysBack: number) {
-    const end = new Date();
-    const start = new Date();
-    start.setDate(end.getDate() - daysBack);
-    setDateFrom(toDateInputValue(start));
-    setDateTo(toDateInputValue(end));
+    const range = getPresetRange(daysBack);
+    setDateFrom(range.from);
+    setDateTo(range.to);
+    setPage(1);
+  }
+
+  function clearDates() {
+    setDateFrom('');
+    setDateTo('');
     setPage(1);
   }
 
@@ -215,16 +239,22 @@ export function MovementsScreen({
     setPage(1);
   }
 
+  function goToPage(nextPage: number) {
+    setPage(nextPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   return (
     <main className="catalog-content movements-main">
       <div className="catalog-inner movements-inner">
+        {/* Quiet, borderless product context bar */}
         <section className="movements-context-bar" aria-label="Producto consultado">
           <div className="movements-context-left">
             <Button type="button" className="movements-back-btn" onClick={onBack} aria-label="Volver al catálogo">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M19 12H5m6-6-6 6 6 6" />
               </svg>
-              <span>Catálogo</span>
+              <span className="movements-back-label">Volver</span>
             </Button>
 
             <div className="movements-product-identity">
@@ -233,6 +263,7 @@ export function MovementsScreen({
                   type="button"
                   className="movements-product-thumb"
                   aria-label={`Ampliar foto de ${productSummary.sku}`}
+                  title="Ampliar foto"
                   onClick={() => setZoomOpen(true)}
                 >
                   <img
@@ -242,281 +273,385 @@ export function MovementsScreen({
                   />
                 </button>
               ) : (
-                <span className="movements-product-thumb is-empty" aria-hidden="true">Sin foto</span>
+                <span className="movements-product-thumb is-empty" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <circle cx="9" cy="10" r="1.5" />
+                    <path d="m21 15-5-5-6 6" />
+                  </svg>
+                </span>
               )}
               <div className="movements-product-copy">
                 <div className="movements-product-eyebrow">
                   <span className="movements-product-sku">{productSummary.sku}</span>
-                  {productSummary.brand && <span className="movements-brand-text">{productSummary.brand}</span>}
+                  {productSummary.brand && (
+                    <>
+                      <span className="movements-eyebrow-sep" aria-hidden="true">·</span>
+                      <span className="movements-brand-text">{productSummary.brand}</span>
+                    </>
+                  )}
                 </div>
                 <h1 className="movements-product-title">{productSummary.description || productSummary.sku}</h1>
               </div>
             </div>
           </div>
 
-          {showStockBadge && (
-            <div className={cn('movements-product-stock', isOut && 'is-out')}>
-              <span className="stock-amount">
-                <span>{quantity.format(productSummary.quantity)}</span>
-                <span className="stock-unit">UND</span>
-              </span>
-              <span className={cn('stock-badge', isOut ? 'is-out' : 'is-available')}>
-                {isOut ? 'Agotado' : 'Stock'}
-              </span>
-            </div>
-          )}
-        </section>
-
-        <section className="movements-filters" aria-label="Filtros de movimientos">
-          <div className="movements-ops-row">
-            <div className="movements-ops-strip" role="group" aria-label="Filtrar por operación">
-              <button
-                type="button"
-                className={cn('movements-op-chip', selectedOps.length === 0 && 'is-active')}
-                aria-pressed={selectedOps.length === 0}
-                onClick={() => { setSelectedOps([]); setPage(1); }}
-              >
-                Todas
-              </button>
-              {movementOperations.map(op => {
-                const active = selectedOps.includes(op.code);
-                return (
-                  <button
-                    key={op.code}
-                    type="button"
-                    className={cn('movements-op-chip', active && 'is-active')}
-                    aria-pressed={active}
-                    title={op.label}
-                    onClick={() => toggleOperation(op.code)}
-                  >
-                    <span className="movements-op-code">{op.code}</span>
-                    <span className="movements-op-name">{op.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              className={cn('movements-date-toggle', (datesOpenMobile || hasDateFilter) && 'is-active')}
-              aria-expanded={datesOpenMobile}
-              aria-controls="movementsDatePanel"
-              onClick={() => setDatesOpenMobile(open => !open)}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="18" rx="2" />
-                <path d="M16 2v4M8 2v4M3 10h18" />
-              </svg>
-              <span>{dateToggleLabel}</span>
-            </button>
-          </div>
-
-          <div id="movementsDatePanel" className={cn('movements-date-bar', datesOpenMobile && 'is-open')}>
-            <div className="movements-date-inputs">
-              <div className="sup-field">
-                <label htmlFor="movDateFrom">Desde</label>
-                <Input
-                  id="movDateFrom"
-                  className="sup-input"
-                  type="date"
-                  max={dateTo || undefined}
-                  value={dateFrom}
-                  onChange={event => { setDateFrom(event.target.value); setPage(1); }}
-                />
-              </div>
-              <div className="sup-field">
-                <label htmlFor="movDateTo">Hasta</label>
-                <Input
-                  id="movDateTo"
-                  className="sup-input"
-                  type="date"
-                  min={dateFrom || undefined}
-                  value={dateTo}
-                  onChange={event => { setDateTo(event.target.value); setPage(1); }}
-                />
-              </div>
-            </div>
-            <div className="movements-quick-dates">
-              <Button type="button" className="sup-btn-secondary sup-btn-compact" onClick={() => applyRangeDays(0)}>
-                Hoy
-              </Button>
-              <Button type="button" className="sup-btn-secondary sup-btn-compact" onClick={() => applyRangeDays(7)}>
-                7 días
-              </Button>
-              <Button type="button" className="sup-btn-secondary sup-btn-compact" onClick={() => applyRangeDays(30)}>
-                30 días
-              </Button>
-              {hasFilters && (
-                <Button type="button" className="sup-btn-ghost sup-btn-compact" onClick={clearFilters}>
-                  Limpiar
-                </Button>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {invalidRange ? (
-          <div className="empty-state" role="alert">
-            <span>La fecha "Desde" no puede ser mayor que "Hasta".</span>
-          </div>
-        ) : error ? (
-          <div className="empty-state" role="alert">
-            <span>{error}</span>
-            <Button type="button" className="catalog-retry" onClick={() => setRevision(v => v + 1)}>
-              Reintentar
-            </Button>
-          </div>
-        ) : loading && !data ? (
-          <div className="empty-state" role="status">
-            <span>Consultando movimientos de inventario…</span>
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="empty-state" role="status">
-            <span>
-              {hasFilters
-                ? 'No hay movimientos para los filtros seleccionados.'
-                : 'Este producto no registra movimientos en el depósito 01.'}
-            </span>
-            {hasFilters && (
-              <Button type="button" className="catalog-retry" onClick={clearFilters}>
-                Ver todos los movimientos
-              </Button>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="movements-ledger-bar" aria-live="polite">
-              <span className="movements-ledger-count">
-                {loading
-                  ? 'Actualizando…'
-                  : `${rows.length} ${rows.length === 1 ? 'movimiento' : 'movimientos'} en pág. ${data?.page ?? page}`}
-              </span>
-              <div className="movements-ledger-figures">
-                <span className="movements-figure is-pos">
-                  <small>Entradas</small>
+          <div className="movements-context-right">
+            {rows.length > 0 && (
+              <div className="movements-context-totals" aria-live="polite">
+                <span className="movements-figure is-pos" title="Entradas en esta página">
                   <strong>+{quantity.format(pageTotals.entries)}</strong>
                 </span>
-                <span className="movements-figure is-neg">
-                  <small>Salidas</small>
+                <span className="movements-figure is-neg" title="Salidas en esta página">
                   <strong>−{quantity.format(pageTotals.exits)}</strong>
                 </span>
-                <span className={cn('movements-figure', pageTotals.net > 0 ? 'is-pos' : pageTotals.net < 0 ? 'is-neg' : '')}>
+                <span
+                  className={cn(
+                    'movements-figure',
+                    pageTotals.net > 0 ? 'is-pos' : pageTotals.net < 0 ? 'is-neg' : ''
+                  )}
+                  title="Neto en esta página"
+                >
                   <small>Neto</small>
                   <strong>{formatSignedQuantity(pageTotals.net)}</strong>
                 </span>
               </div>
-            </div>
+            )}
 
-            {/* Desktop ledger table */}
-            <div className={cn('movements-table-wrap', loading && 'is-loading')}>
-              <table className="movements-table" aria-label={`Movimientos de inventario de ${productSummary.sku}`}>
-                <thead>
-                  <tr>
-                    <th scope="col" className="mov-col-sku">Código</th>
-                    <th scope="col" className="mov-col-desc">Descripción</th>
-                    <th scope="col" className="mov-col-op">Operación</th>
-                    <th scope="col" className="mov-col-doc">Documento</th>
-                    <th scope="col" className="mov-col-date">Fecha emis.</th>
-                    <th scope="col" className="mov-col-client">Cliente / Tercero</th>
-                    <th scope="col" className="mov-col-seller">Vendedor</th>
-                    <th scope="col" className="mov-col-qty">Cantidad</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row, index) => {
-                    const meta = operationMeta[row.operation];
-                    const tone = meta?.tone ?? 'neutral';
+            {showStockBadge && (
+              <div className={cn('movements-product-stock', isOut && 'is-out')}>
+                <span className="movements-stock-qty">
+                  {quantity.format(productSummary.quantity)} <small>UND</small>
+                </span>
+                <span className={cn('stock-badge', isOut ? 'is-out' : 'is-available')}>
+                  {isOut ? 'Agotado' : 'Stock'}
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className={cn('movements-rail-toggle', filtersOpen && 'is-open', hasFilters && !filtersOpen && 'is-filtered')}
+              aria-expanded={filtersOpen}
+              aria-controls="movementsFilterRail"
+              onClick={() => setFiltersOpen(open => !open)}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {filtersOpen ? (
+                  <>
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <path d="M9 4v16M15 10l-2 2 2 2" />
+                  </>
+                ) : (
+                  <path d="M3 6h18M7 12h10M10 18h4" />
+                )}
+              </svg>
+              <span>{filtersOpen ? 'Ocultar filtros' : 'Filtros'}</span>
+              {!filtersOpen && activeFilterGroups > 0 && (
+                <span className="movements-rail-toggle-count">{activeFilterGroups}</span>
+              )}
+            </button>
+          </div>
+        </section>
+
+        {/* B1-BC Layout: Open Left Filter Rail (no vertical divider) + Elevated Paper Ledger */}
+        <div className={cn('movements-workspace', !filtersOpen && 'is-collapsed')}>
+          {filtersOpen && (
+            <aside id="movementsFilterRail" className="movements-rail" aria-label="Filtros de movimientos">
+              {/* Group 1: Compact unified date capsule + segmented presets */}
+              <div className="movements-rail-group">
+                <div className="movements-rail-head">
+                  <span className="movements-rail-title">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="18" rx="2" />
+                      <path d="M16 2v4M8 2v4M3 10h18" />
+                    </svg>
+                    <span>Rango de fechas</span>
+                  </span>
+                  {hasDateFilter && (
+                    <button type="button" className="movements-rail-clear" onClick={clearDates}>
+                      Quitar
+                    </button>
+                  )}
+                </div>
+
+                <div className="movements-date-capsule">
+                  <label className="movements-date-row" htmlFor="movDateFrom">
+                    <span className="movements-date-row-label">Desde</span>
+                    <input
+                      id="movDateFrom"
+                      className="movements-date-row-input"
+                      type="date"
+                      max={dateTo || undefined}
+                      value={dateFrom}
+                      onChange={event => { setDateFrom(event.target.value); setPage(1); }}
+                    />
+                  </label>
+                  <label className="movements-date-row" htmlFor="movDateTo">
+                    <span className="movements-date-row-label">Hasta</span>
+                    <input
+                      id="movDateTo"
+                      className="movements-date-row-input"
+                      type="date"
+                      min={dateFrom || undefined}
+                      value={dateTo}
+                      onChange={event => { setDateTo(event.target.value); setPage(1); }}
+                    />
+                  </label>
+                </div>
+
+                <div className="movements-preset-seg" role="group" aria-label="Rangos rápidos de fecha">
+                  {datePresets.map(preset => {
+                    const range = getPresetRange(preset.days);
+                    const active = dateFrom === range.from && dateTo === range.to;
                     return (
-                      <tr key={`${row.operation}-${row.document}-${index}`}>
-                        <td className="mov-cell-sku">{row.sku}</td>
-                        <td className="mov-cell-desc">{row.description}</td>
-                        <td className="mov-cell-op">
-                          <span className="mov-op-cell-inner">
-                            <span className={cn('mov-op-badge', `is-${tone}`)}>{row.operation}</span>
-                            <span className="mov-op-label">{meta?.label ?? row.operation}</span>
-                          </span>
-                        </td>
-                        <td className="mov-cell-mono">{row.document || '—'}</td>
-                        <td className="mov-cell-date">{formatIssuedDate(row.issuedAt)}</td>
-                        <td className="mov-cell-client">{row.customerName || '—'}</td>
-                        <td className="mov-cell-mono">{row.seller || '—'}</td>
-                        <td className={cn('mov-cell-qty', row.quantity > 0 ? 'is-pos' : row.quantity < 0 ? 'is-neg' : '')}>
-                          {formatSignedQuantity(row.quantity)}
-                        </td>
-                      </tr>
+                      <button
+                        key={preset.label}
+                        type="button"
+                        className={cn('movements-preset-seg-btn', active && 'is-active')}
+                        aria-pressed={active}
+                        onClick={() => applyRangeDays(preset.days)}
+                      >
+                        {preset.label}
+                      </button>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile scannable cards */}
-            <div className={cn('movements-cards', loading && 'is-loading')}>
-              {rows.map((row, index) => {
-                const meta = operationMeta[row.operation];
-                const tone = row.quantity > 0 ? 'in' : row.quantity < 0 ? 'out' : (meta?.tone ?? 'neutral');
-                return (
-                  <article className={cn('mov-card', `is-tone-${tone}`)} key={`${row.operation}-${row.document}-${index}`}>
-                    <div className="mov-card-head">
-                      <div className="mov-card-op-group">
-                        <span className={cn('mov-op-badge', `is-${meta?.tone ?? 'neutral'}`)}>{row.operation}</span>
-                        <span className="mov-card-op-label">{meta?.label ?? row.operation}</span>
-                        <span className="mov-card-doc">{row.document || '—'}</span>
-                      </div>
-                      <span className={cn('mov-card-qty', row.quantity > 0 ? 'is-pos' : row.quantity < 0 ? 'is-neg' : '')}>
-                        {formatSignedQuantity(row.quantity)}
-                      </span>
-                    </div>
-
-                    <div className="mov-card-client-line">
-                      {row.customerName || 'Sin cliente / referencia'}
-                    </div>
-
-                    <div className="mov-card-product-line">
-                      <span className="mov-card-sku">{row.sku}</span>
-                      <span className="mov-card-desc">{row.description}</span>
-                    </div>
-
-                    <div className="mov-card-foot">
-                      <span>{formatIssuedDate(row.issuedAt)}</span>
-                      <span>{row.seller ? `Vendedor ${row.seller}` : 'Sin vendedor'}</span>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-
-            {(page > 1 || data?.hasMore) && (
-              <nav className="pagination" aria-label="Páginas de movimientos">
-                <span className="pagination-info">
-                  Página {data?.page ?? page}{data?.hasMore && ' · Más resultados'}
-                </span>
-                <div className="pagination-btns">
-                  <Button
-                    type="button"
-                    disabled={loading || page <= 1}
-                    onClick={() => { setPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-                      <path d="m15 18-6-6 6-6" />
-                    </svg>
-                    Anterior
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={loading || !data?.hasMore}
-                    onClick={() => { setPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  >
-                    Siguiente
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-                      <path d="m9 18 6-6-6-6" />
-                    </svg>
-                  </Button>
                 </div>
-              </nav>
+              </div>
+
+              {/* Group 2: Open borderless operations checklist */}
+              <div className="movements-rail-group">
+                <div className="movements-rail-head">
+                  <span className="movements-rail-title">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 6h18M7 12h10M10 18h4" />
+                    </svg>
+                    <span>Operaciones</span>
+                  </span>
+                  {hasOpsFilter ? (
+                    <button
+                      type="button"
+                      className="movements-rail-clear"
+                      onClick={() => { setSelectedOps([]); setPage(1); }}
+                    >
+                      Limpiar ({selectedOps.length})
+                    </button>
+                  ) : (
+                    <span className="movements-rail-meta">Todas</span>
+                  )}
+                </div>
+
+                <div className="movements-rail-ops" role="group" aria-label="Operaciones disponibles">
+                  {movementOperations.map(op => {
+                    const selected = selectedOps.includes(op.code);
+                    return (
+                      <button
+                        key={op.code}
+                        type="button"
+                        className={cn('movements-rail-op-row', selected && 'is-selected')}
+                        aria-pressed={selected}
+                        onClick={() => toggleOperation(op.code)}
+                      >
+                        <span className={cn('movements-op-check', selected && 'is-checked')} aria-hidden="true">
+                          {selected && (
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          )}
+                        </span>
+                        <span className={cn('mov-op-badge', `is-${op.tone}`)}>{op.code}</span>
+                        <span className="movements-rail-op-label">{op.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </aside>
+          )}
+
+          {/* Elevated Primary Paper Ledger */}
+          <section className="movements-ledger-card" aria-label="Movimientos de inventario">
+            {/* Show active filter chips strip when rail is collapsed so active filters stay visible */}
+            {!filtersOpen && hasFilters && (
+              <div className="movements-collapsed-chips" aria-label="Filtros aplicados">
+                {selectedOps.map(code => {
+                  const meta = operationMeta[code];
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      className="movements-active-chip"
+                      onClick={() => toggleOperation(code)}
+                      aria-label={`Quitar filtro ${meta?.label ?? code}`}
+                    >
+                      <span className="movements-active-chip-code">{code}</span>
+                      <span className="movements-active-chip-label">{meta?.label ?? code}</span>
+                      <span className="movements-active-chip-x" aria-hidden="true">×</span>
+                    </button>
+                  );
+                })}
+                {hasDateFilter && (
+                  <button
+                    type="button"
+                    className="movements-active-chip"
+                    onClick={clearDates}
+                    aria-label="Quitar filtro de fecha"
+                  >
+                    <span className="movements-active-chip-label">{dateRangeLabel}</span>
+                    <span className="movements-active-chip-x" aria-hidden="true">×</span>
+                  </button>
+                )}
+                <button type="button" className="movements-clear-all" onClick={clearFilters}>
+                  Limpiar todo
+                </button>
+              </div>
             )}
-          </>
-        )}
+
+            {invalidRange ? (
+              <div className="movements-state-box" role="alert">
+                <span>La fecha &ldquo;Desde&rdquo; no puede ser mayor que &ldquo;Hasta&rdquo;.</span>
+                <Button type="button" className="catalog-retry" onClick={clearDates}>
+                  Corregir fechas
+                </Button>
+              </div>
+            ) : error ? (
+              <div className="movements-state-box" role="alert">
+                <span>{error}</span>
+                <Button type="button" className="catalog-retry" onClick={() => setRevision(v => v + 1)}>
+                  Reintentar
+                </Button>
+              </div>
+            ) : loading && !data ? (
+              <div className="movements-state-box" role="status">
+                <span>Consultando movimientos de inventario…</span>
+              </div>
+            ) : rows.length === 0 ? (
+              <div className="movements-state-box" role="status">
+                <span>
+                  {hasFilters
+                    ? 'No hay movimientos para los filtros seleccionados.'
+                    : 'Este producto no registra movimientos en el depósito 01.'}
+                </span>
+                {hasFilters && (
+                  <Button type="button" className="catalog-retry" onClick={clearFilters}>
+                    Ver todos los movimientos
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Desktop ledger table */}
+                <div className={cn('movements-table-wrap', loading && 'is-loading')}>
+                  <table className="movements-table" aria-label={`Movimientos de inventario de ${productSummary.sku}`}>
+                    <thead>
+                      <tr>
+                        <th scope="col" className="mov-col-date">Fecha emis.</th>
+                        <th scope="col" className="mov-col-op">Operación</th>
+                        <th scope="col" className="mov-col-doc">Documento</th>
+                        <th scope="col" className="mov-col-client">Cliente / Tercero</th>
+                        <th scope="col" className="mov-col-seller">Vendedor</th>
+                        <th scope="col" className="mov-col-sku">Código</th>
+                        <th scope="col" className="mov-col-desc">Descripción</th>
+                        <th scope="col" className="mov-col-qty">Cantidad</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, index) => {
+                        const meta = operationMeta[row.operation];
+                        const tone = meta?.tone ?? 'neutral';
+                        return (
+                          <tr key={`${row.operation}-${row.document}-${index}`}>
+                            <td className="mov-cell-date">{formatIssuedDate(row.issuedAt)}</td>
+                            <td className="mov-cell-op">
+                              <span className="mov-op-cell-inner">
+                                <span className={cn('mov-op-badge', `is-${tone}`)}>{row.operation}</span>
+                                <span className="mov-op-label">{meta?.label ?? row.operation}</span>
+                              </span>
+                            </td>
+                            <td className="mov-cell-mono">{row.document || '—'}</td>
+                            <td className="mov-cell-client">{row.customerName || '—'}</td>
+                            <td className="mov-cell-mono">{row.seller || '—'}</td>
+                            <td className="mov-cell-sku">{row.sku}</td>
+                            <td className="mov-cell-desc" title={row.description}>{row.description}</td>
+                            <td className={cn('mov-cell-qty', row.quantity > 0 ? 'is-pos' : row.quantity < 0 ? 'is-neg' : '')}>
+                              {formatSignedQuantity(row.quantity)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile unified scannable list */}
+                <div className={cn('movements-mobile-list', loading && 'is-loading')}>
+                  {rows.map((row, index) => {
+                    const meta = operationMeta[row.operation];
+                    return (
+                      <article className="mov-list-row" key={`${row.operation}-${row.document}-${index}`}>
+                        <div className="mov-list-main">
+                          <div className="mov-list-top">
+                            <span className={cn('mov-op-badge', `is-${meta?.tone ?? 'neutral'}`)}>{row.operation}</span>
+                            <span className="mov-card-op-label">{meta?.label ?? row.operation}</span>
+                            <span className="mov-list-date">{formatIssuedDate(row.issuedAt)}</span>
+                          </div>
+                          <div className="mov-list-client">
+                            {row.customerName || 'Sin cliente / referencia'}
+                          </div>
+                          <div className="mov-list-meta">
+                            <span>Doc {row.document || '—'}</span>
+                            {row.seller && <span>· Vend. {row.seller}</span>}
+                          </div>
+                          <div className="mov-list-product">
+                            <span className="mov-card-sku">{row.sku}</span>
+                            <span className="mov-card-desc">{row.description}</span>
+                          </div>
+                        </div>
+
+                        <div className={cn('mov-list-qty', row.quantity > 0 ? 'is-pos' : row.quantity < 0 ? 'is-neg' : '')}>
+                          {formatSignedQuantity(row.quantity)}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Pagination footer attached to ledger card */}
+                <nav className="movements-pagination" aria-label="Páginas de movimientos">
+                  <span className="pagination-info">
+                    {loading
+                      ? 'Actualizando…'
+                      : `Página ${currentPage} · ${rows.length} ${rows.length === 1 ? 'registro' : 'registros'}${data?.hasMore ? ' · Más disponibles' : ''}`}
+                  </span>
+                  <div className="pagination-btns">
+                    <Button
+                      type="button"
+                      className="movements-page-btn"
+                      disabled={loading || page <= 1}
+                      onClick={() => goToPage(Math.max(1, page - 1))}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m15 18-6-6 6-6" />
+                      </svg>
+                      <span>Anterior</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      className="movements-page-btn"
+                      disabled={loading || !data?.hasMore}
+                      onClick={() => goToPage(page + 1)}
+                    >
+                      <span>Siguiente</span>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m9 18 6-6-6-6" />
+                      </svg>
+                    </Button>
+                  </div>
+                </nav>
+              </>
+            )}
+          </section>
+        </div>
       </div>
 
       <dialog
