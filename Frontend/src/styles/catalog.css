@@ -2225,6 +2225,21 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
 }
 
+.movements-rail-toggle.is-open {
+  align-self: flex-start;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  color: var(--catalog-muted);
+  background: var(--mov-field-bg);
+  box-shadow: none;
+}
+
+.movements-rail-toggle.is-open:hover {
+  background: var(--catalog-paper);
+  color: var(--catalog-ink);
+}
+
 .movements-rail-toggle svg {
   color: var(--catalog-muted);
   flex-shrink: 0;
@@ -2300,14 +2315,22 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 
   .movements-workspace.is-collapsed {
     grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
+}
+
+.movements-collapsed-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
 /* Open Left Filter Rail */
 .movements-rail {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
 }
 
 @media (min-width: 960px) {
@@ -2581,15 +2604,12 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   overflow: hidden;
 }
 
-/* Active filter chips strip shown when filter rail is collapsed */
+/* Active filter chips strip shown beside Filtros button when rail is collapsed */
 .movements-collapsed-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--catalog-edge);
-  background: var(--mov-thead-bg);
 }
 
 .movements-active-chip {
