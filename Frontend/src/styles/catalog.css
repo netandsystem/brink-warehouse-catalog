@@ -1943,6 +1943,8 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   --mov-row-sel-edge: #183f56;
   --mov-thead-bg: #f6f8fa;
   background: var(--mov-ground);
+  display: flex;
+  flex-direction: column;
 }
 
 :root[data-theme="dark"] .movements-main {
@@ -1969,6 +1971,7 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 
 .movements-inner {
   max-width: 1200px;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -2123,9 +2126,7 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   line-height: 1.3;
   text-transform: uppercase;
   color: var(--catalog-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .movements-context-totals {
@@ -2299,23 +2300,89 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   }
 }
 
-/* Workspace Layout: Open Left Rail (no vertical divider) + Elevated Paper Ledger */
+/* Workspace Layout: Animated Open Left Rail + Elevated Paper Ledger */
 .movements-workspace {
+  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
+  transition: gap 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.movements-workspace.is-collapsed {
+  gap: 0;
+}
+
+.movements-rail-shell {
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: hidden;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.movements-workspace.is-collapsed .movements-rail-shell {
+  grid-template-rows: 0fr;
+}
+
+.movements-rail {
+  min-height: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 180ms ease-out,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.movements-workspace.is-collapsed .movements-rail {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+
+.movements-main-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 @media (min-width: 960px) {
   .movements-workspace {
     grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     gap: 28px;
+    transition:
+      grid-template-columns 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      gap 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .movements-workspace.is-collapsed {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: 0px minmax(0, 1fr);
+    gap: 0px;
+  }
+
+  .movements-rail-shell {
+    display: block;
+    align-self: start;
+    position: sticky;
+    top: 16px;
+    grid-template-rows: none;
+    transition: none;
+  }
+
+  .movements-rail {
+    width: 248px;
+    transform: translateX(0);
+  }
+
+  .movements-workspace.is-collapsed .movements-rail {
+    transform: translateX(-16px);
   }
 }
 
@@ -2324,19 +2391,17 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+  animation: mov-bar-in 180ms ease-out both;
 }
 
-/* Open Left Filter Rail */
-.movements-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-@media (min-width: 960px) {
-  .movements-rail {
-    position: sticky;
-    top: 16px;
+@keyframes mov-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -2596,7 +2661,10 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 
 /* Elevated Primary Paper Ledger Card */
 .movements-ledger-card {
+  flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--catalog-edge);
   border-radius: 12px;
   background: var(--catalog-paper);
@@ -2665,6 +2733,7 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 
 /* Empty / loading / error states inside ledger card */
 .movements-state-box {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2779,6 +2848,7 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 /* Desktop ledger table */
 .movements-table-wrap {
   display: none;
+  flex: 1;
   overflow-x: auto;
   transition: opacity 150ms ease;
 }
@@ -2842,11 +2912,11 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   font-weight: 500;
   text-transform: uppercase;
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--catalog-muted);
-  max-width: 180px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 140px;
+  max-width: 220px;
+  overflow-wrap: anywhere;
 }
 
 .mov-cell-op {
@@ -2880,10 +2950,13 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 .mov-cell-client {
   min-width: 160px;
   font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 /* Mobile unified scannable list inside ledger card */
 .movements-mobile-list {
+  flex: 1;
   display: flex;
   flex-direction: column;
   transition: opacity 150ms ease;
@@ -2967,9 +3040,8 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 
 .mov-card-desc {
   text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .mov-list-qty {
@@ -3093,6 +3165,10 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .movements-workspace,
+  .movements-rail-shell,
+  .movements-rail,
+  .movements-collapsed-toolbar,
   .movements-table-wrap,
   .movements-mobile-list,
   .movements-rail-toggle,

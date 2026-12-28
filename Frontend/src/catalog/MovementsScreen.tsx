@@ -333,12 +333,17 @@ export function MovementsScreen({
 
         {/* B1-BC Layout: Open Left Filter Rail (no vertical divider) + Elevated Paper Ledger */}
         <div className={cn('movements-workspace', !filtersOpen && 'is-collapsed')}>
-          {filtersOpen ? (
-            <aside id="movementsFilterRail" className="movements-rail" aria-label="Filtros de movimientos">
+          <div className="movements-rail-shell" aria-hidden={!filtersOpen}>
+            <aside
+              id="movementsFilterRail"
+              className="movements-rail"
+              aria-label="Filtros de movimientos"
+              inert={!filtersOpen || undefined}
+            >
               <button
                 type="button"
                 className="movements-rail-toggle is-open"
-                aria-expanded={true}
+                aria-expanded={filtersOpen}
                 aria-controls="movementsFilterRail"
                 onClick={() => setFiltersOpen(false)}
               >
@@ -458,63 +463,66 @@ export function MovementsScreen({
                 </div>
               </div>
             </aside>
-          ) : (
-            <div className="movements-collapsed-toolbar">
-              <button
-                type="button"
-                className={cn('movements-rail-toggle', hasFilters && 'is-filtered')}
-                aria-expanded={false}
-                aria-controls="movementsFilterRail"
-                onClick={() => setFiltersOpen(true)}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 6h18M7 12h10M10 18h4" />
-                </svg>
-                <span>Filtros</span>
-                {activeFilterGroups > 0 && (
-                  <span className="movements-rail-toggle-count">{activeFilterGroups}</span>
-                )}
-              </button>
+          </div>
 
-              {hasFilters && (
-                <div className="movements-collapsed-chips" aria-label="Filtros aplicados">
-                  {selectedOps.map(code => {
-                    const meta = operationMeta[code];
-                    return (
+          <div className="movements-main-col">
+            {!filtersOpen && (
+              <div className="movements-collapsed-toolbar">
+                <button
+                  type="button"
+                  className={cn('movements-rail-toggle', hasFilters && 'is-filtered')}
+                  aria-expanded={false}
+                  aria-controls="movementsFilterRail"
+                  onClick={() => setFiltersOpen(true)}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 6h18M7 12h10M10 18h4" />
+                  </svg>
+                  <span>Filtros</span>
+                  {activeFilterGroups > 0 && (
+                    <span className="movements-rail-toggle-count">{activeFilterGroups}</span>
+                  )}
+                </button>
+
+                {hasFilters && (
+                  <div className="movements-collapsed-chips" aria-label="Filtros aplicados">
+                    {selectedOps.map(code => {
+                      const meta = operationMeta[code];
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          className="movements-active-chip"
+                          onClick={() => toggleOperation(code)}
+                          aria-label={`Quitar filtro ${meta?.label ?? code}`}
+                        >
+                          <span className="movements-active-chip-code">{code}</span>
+                          <span className="movements-active-chip-label">{meta?.label ?? code}</span>
+                          <span className="movements-active-chip-x" aria-hidden="true">×</span>
+                        </button>
+                      );
+                    })}
+                    {hasDateFilter && (
                       <button
-                        key={code}
                         type="button"
                         className="movements-active-chip"
-                        onClick={() => toggleOperation(code)}
-                        aria-label={`Quitar filtro ${meta?.label ?? code}`}
+                        onClick={clearDates}
+                        aria-label="Quitar filtro de fecha"
                       >
-                        <span className="movements-active-chip-code">{code}</span>
-                        <span className="movements-active-chip-label">{meta?.label ?? code}</span>
+                        <span className="movements-active-chip-label">{dateRangeLabel}</span>
                         <span className="movements-active-chip-x" aria-hidden="true">×</span>
                       </button>
-                    );
-                  })}
-                  {hasDateFilter && (
-                    <button
-                      type="button"
-                      className="movements-active-chip"
-                      onClick={clearDates}
-                      aria-label="Quitar filtro de fecha"
-                    >
-                      <span className="movements-active-chip-label">{dateRangeLabel}</span>
-                      <span className="movements-active-chip-x" aria-hidden="true">×</span>
+                    )}
+                    <button type="button" className="movements-clear-all" onClick={clearFilters}>
+                      Limpiar todo
                     </button>
-                  )}
-                  <button type="button" className="movements-clear-all" onClick={clearFilters}>
-                    Limpiar todo
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                  </div>
+                )}
+              </div>
+            )}
 
-          {/* Elevated Primary Paper Ledger */}
-          <section className="movements-ledger-card" aria-label="Movimientos de inventario">
+            {/* Elevated Primary Paper Ledger */}
+            <section className="movements-ledger-card" aria-label="Movimientos de inventario">
             {invalidRange ? (
               <div className="movements-state-box" role="alert">
                 <span>La fecha &ldquo;Desde&rdquo; no puede ser mayor que &ldquo;Hasta&rdquo;.</span>
@@ -659,6 +667,7 @@ export function MovementsScreen({
               </>
             )}
           </section>
+          </div>
         </div>
       </div>
 
