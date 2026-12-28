@@ -6,6 +6,7 @@ import type { LocationInput } from '@/lib/location';
 import { Header } from './Header';
 import { Banners } from './Banners';
 import { InstallSheet } from './InstallSheet';
+import { MovementsScreen } from './MovementsScreen';
 import { useInstall } from './useInstall';
 import { useCatalog } from './useCatalog';
 import { useSupervisor } from './useSupervisor';
@@ -33,6 +34,14 @@ import '@/styles/tailwind.css';
 import '@/styles/catalog-shell.css';
 import '@/styles/catalog.css';
 
+function readMovementsSkuFromUrl() {
+  try {
+    return new URLSearchParams(window.location.search).get('movimientos')?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 function Catalog() {
   const data = useCatalog();
   const install = useInstall();
@@ -45,6 +54,8 @@ function Catalog() {
   const [selected, setSelected] = useState<Product>();
   const [zoomed, setZoomed] = useState<Product>();
   const [closing, setClosing] = useState(false);
+  const [movementsSku, setMovementsSku] = useState<string | null>(readMovementsSkuFromUrl);
+  const [movementsProduct, setMovementsProduct] = useState<Product | undefined>();
 
   // Supervisor UI state
   const [loginOpen, setLoginOpen] = useState(false);
@@ -156,8 +167,19 @@ function Catalog() {
   }, [closing]);
 
   useEffect(() => {
+    const onPopState = () => {
+      const next = readMovementsSkuFromUrl();
+      setMovementsSku(next);
+      if (!next) setMovementsProduct(undefined);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       const anyModalOpen =
+        !!movementsSku ||
         detail.current?.open ||
         image.current?.open ||
         loginOpen ||
@@ -172,7 +194,7 @@ function Catalog() {
     };
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, [loginOpen, confirmCancelBatch, editTargets.length, excelOpen, historyOpen]);
+  }, [movementsSku, loginOpen, confirmCancelBatch, editTargets.length, excelOpen, historyOpen]);
 
   function closeDetail() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) detail.current?.close();
@@ -440,6 +462,25 @@ function Catalog() {
     setEditTargets([target]);
   }
 
+  function openMovements(target: Product) {
+    if (detail.current?.open) detail.current.close();
+    setMovementsProduct(target);
+    setMovementsSku(target.sku);
+    const url = new URL(window.location.href);
+    url.searchParams.set('movimientos', target.sku);
+    window.history.pushState({ movementsSku: target.sku }, '', url.pathname + url.search);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function closeMovements() {
+    setMovementsSku(null);
+    setMovementsProduct(undefined);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('movimientos');
+    window.history.pushState({}, '', url.pathname + url.search);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
   const interval = data.interval % 60 === 0 ? `${data.interval / 60}m` : `${data.interval}s`;
   const total = visibleProducts.length;
   const hasResult = data.result !== undefined;
@@ -463,45 +504,55 @@ function Catalog() {
               onLogout={() => void handleLogout()}
             />
 
-            <div className="search-bar-wrap">
-              <div className="search-inner">
-                <div className="search-input-box">
-                  <span className="search-icon" aria-hidden="true">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="11" cy="11" r="8" />
-                      <path d="m21 21-4.3-4.3" />
-                    </svg>
+            {!movementsSku && (
+              <div className="search-bar-wrap">
+                <div className="search-inner">
+                  <div className="search-input-box">
+                    <span className="search-icon" aria-hidden="true">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="11" cy="11" r="8" />
+                        <path d="m21 21-4.3-4.3" />
+                      </svg>
+                    </span>
+                    <Input
+                      ref={search}
+                      id="searchInput"
+                      className="search-input"
+                      type="search"
+                      maxLength={80}
+                      aria-label="Buscar por código o descripción"
+                      placeholder="Buscar por código o descripción..."
+                      value={data.query}
+                      onChange={event => data.search(event.target.value)}
+                    />
+                    <Button
+                      className={'search-clear' + (data.query.trim() ? ' visible' : '')}
+                      type="button"
+                      aria-label="Limpiar búsqueda"
+                      onClick={() => { data.search(''); search.current?.focus(); }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                      </svg>
+                    </Button>
+                    <span className="kbd-hint" aria-hidden="true">/</span>
+                  </div>
+                  <span className="results-count" aria-live="polite">
+                    {hasResult && `${total} ${total === 1 ? 'ítem' : 'ítems'} · Pág. ${data.result?.page}`}
                   </span>
-                  <Input
-                    ref={search}
-                    id="searchInput"
-                    className="search-input"
-                    type="search"
-                    maxLength={80}
-                    aria-label="Buscar por código o descripción"
-                    placeholder="Buscar por código o descripción..."
-                    value={data.query}
-                    onChange={event => data.search(event.target.value)}
-                  />
-                  <Button
-                    className={'search-clear' + (data.query.trim() ? ' visible' : '')}
-                    type="button"
-                    aria-label="Limpiar búsqueda"
-                    onClick={() => { data.search(''); search.current?.focus(); }}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
-                      <path d="M18 6 6 18M6 6l12 12" />
-                    </svg>
-                  </Button>
-                  <span className="kbd-hint" aria-hidden="true">/</span>
                 </div>
-                <span className="results-count" aria-live="polite">
-                  {hasResult && `${total} ${total === 1 ? 'ítem' : 'ítems'} · Pág. ${data.result?.page}`}
-                </span>
               </div>
-            </div>
+            )}
           </div>
 
+          {movementsSku ? (
+            <MovementsScreen
+              sku={movementsSku}
+              initialProduct={data.result?.products.find(item => item.sku === movementsSku) ?? movementsProduct}
+              onBack={closeMovements}
+            />
+          ) : (
+          <>
           <Banners
             locationsAvailable={available}
             refreshError={data.refreshError}
@@ -681,6 +732,8 @@ function Catalog() {
               )}
             </div>
           </main>
+          </>
+          )}
         </section>
       </div>
 
@@ -729,6 +782,16 @@ function Catalog() {
                 </div>
                 <Stock product={product} detail />
               </div>
+              <Button
+                type="button"
+                className="modal-movements-btn"
+                onClick={() => openMovements(product)}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 12h18M3 6h18M3 18h12" />
+                </svg>
+                <span>Ver movimientos</span>
+              </Button>
             </div>
           </>
         )}
@@ -743,7 +806,7 @@ function Catalog() {
       </dialog>
 
       {/* Batch selection floating bar */}
-      {supervisor.session && batchMode && (
+      {!movementsSku && supervisor.session && batchMode && (
         <div className="sup-floating-bar" role="region" aria-label="Selección masiva">
           <strong aria-live="polite">
             {selection.size === 1 ? '1 producto seleccionado' : `${selection.size} productos seleccionados`}

@@ -46,6 +46,43 @@ public sealed class SaintCatalogIntegrationTests
         var literalWildcard = await catalog.SearchAsync("%", 1, CancellationToken.None);
         Assert.Empty(literalWildcard.Products);
     }
+
+    [Fact]
+    public void ValidatesMovementFiltersAndAllowedOperations()
+    {
+        Assert.True(SaintCatalog.TryParseMovementFilters("2026-11-01", "2026-11-30", "fac,dev,aju",
+            out var from, out var toExclusive, out var ops, out var error));
+        Assert.Null(error);
+        Assert.Equal(new DateTime(2026, 11, 1), from);
+        Assert.Equal(new DateTime(2026, 12, 1), toExclusive);
+        Assert.Equal(new[] { "FAC", "DEV", "AJU" }, ops);
+
+        Assert.False(SaintCatalog.TryParseMovementFilters("2026-11-30", "2026-11-01", null, out _, out _, out _, out error));
+        Assert.NotNull(error);
+        Assert.False(SaintCatalog.TryParseMovementFilters(null, null, "TRA", out _, out _, out _, out error));
+        Assert.NotNull(error);
+        Assert.False(SaintCatalog.TryParseMovementFilters("mala-fecha", null, null, out _, out _, out _, out error));
+        Assert.NotNull(error);
+    }
+
+    [SaintFixtureFact]
+    public async Task ReadsProductMovementsForAllowedOperationsAndFilters()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("WAREHOUSE_TEST_SAINT_CONNECTION")!;
+        var images = new WarehouseImages(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var catalog = new SaintCatalog(connectionString, images);
+
+        var all = await catalog.GetMovementsAsync("A01", null, null, [], 1, CancellationToken.None);
+        Assert.Equal("A01", all.Sku);
+        Assert.NotNull(all.Product);
+        Assert.Equal(7, all.Movements.Count);
+        Assert.DoesNotContain(all.Movements, m => m.Operation == "NEC");
+
+        var byOp = await catalog.GetMovementsAsync("A01", new DateTime(2026, 11, 20), new DateTime(2026, 11, 22), ["FAC", "DEV"], 1, CancellationToken.None);
+        Assert.Collection(byOp.Movements,
+            dev => { Assert.Equal("DEV", dev.Operation); Assert.Equal(2m, dev.Quantity); Assert.Equal("183", dev.Seller); },
+            fac => { Assert.Equal("FAC", fac.Operation); Assert.Equal(-5m, fac.Quantity); Assert.Equal("10001 FERRETERIA UNO C.A.", fac.CustomerName); });
+    }
 }
 
 public sealed class SaintFixtureFactAttribute : FactAttribute

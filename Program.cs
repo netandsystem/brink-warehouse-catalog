@@ -165,6 +165,30 @@ app.MapGet("/api/catalog", async (string? q, int? page, SaintCatalog catalog, Lo
     }
 });
 
+app.MapGet("/api/catalog/{sku}/movements", async (string sku, string? from, string? to, string? op, int? page,
+    SaintCatalog catalog, HttpContext context, ILogger<Program> logger, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    sku = sku.Trim();
+    var pageNumber = page ?? 1;
+    if (sku.Length is 0 or > 80 || pageNumber is < 1 or > 10000)
+        return Results.BadRequest();
+    if (!SaintCatalog.TryParseMovementFilters(from, to, op, out var fromDate, out var toDateExclusive, out var operations, out var error))
+        return Results.BadRequest(new { error });
+
+    try
+    {
+        var result = await catalog.GetMovementsAsync(sku, fromDate, toDateExclusive, operations, pageNumber, cancellationToken);
+        return Results.Ok(result);
+    }
+    catch (SqlException ex)
+    {
+        logger.LogError(ex, "No se pudieron consultar los movimientos de inventario en Saint para {Sku}.", sku);
+        SentrySdk.CaptureException(ex);
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
 app.MapGet("/api/catalog-settings", (HttpContext context) =>
 {
     context.Response.Headers.CacheControl = "no-store";
