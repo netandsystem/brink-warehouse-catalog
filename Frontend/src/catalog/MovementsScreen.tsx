@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -64,6 +64,11 @@ function formatIssuedDate(value: string) {
     : parsed.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
+function formatShortDate(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[3]}/${match[2]}` : value;
+}
+
 function formatSignedQuantity(value: number) {
   const formatted = quantity.format(Math.abs(value));
   if (value > 0) return `+${formatted}`;
@@ -82,6 +87,7 @@ export function MovementsScreen({
 }) {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [datesOpenMobile, setDatesOpenMobile] = useState(false);
   const [selectedOps, setSelectedOps] = useState<OperationCode[]>([]);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
@@ -148,8 +154,27 @@ export function MovementsScreen({
   const showStockBadge = data?.product !== undefined || initialProduct !== undefined;
   const isOut = productSummary.quantity <= 0;
 
-  const hasFilters = Boolean(dateFrom || dateTo || selectedOps.length > 0);
+  const hasDateFilter = Boolean(dateFrom || dateTo);
+  const hasFilters = Boolean(hasDateFilter || selectedOps.length > 0);
   const rows = invalidRange ? [] : (data?.movements ?? []);
+
+  const pageTotals = useMemo(() => {
+    let entries = 0;
+    let exits = 0;
+    for (const row of rows) {
+      if (row.quantity > 0) entries += row.quantity;
+      else if (row.quantity < 0) exits += Math.abs(row.quantity);
+    }
+    return { entries, exits, net: entries - exits };
+  }, [rows]);
+
+  const dateToggleLabel = dateFrom && dateTo
+    ? `${formatShortDate(dateFrom)} – ${formatShortDate(dateTo)}`
+    : dateFrom
+      ? `Desde ${formatShortDate(dateFrom)}`
+      : dateTo
+        ? `Hasta ${formatShortDate(dateTo)}`
+        : 'Fecha';
 
   function toggleOperation(code: OperationCode) {
     setPage(1);
@@ -177,24 +202,23 @@ export function MovementsScreen({
   return (
     <main className="catalog-content movements-main">
       <div className="catalog-inner movements-inner">
-        <div className="movements-top">
-          <Button type="button" className="movements-back-btn" onClick={onBack}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M19 12H5m6-6-6 6 6 6" />
-            </svg>
-            Volver al catálogo
-          </Button>
-          <span className="movements-deposit-tag">Depósito 01</span>
-        </div>
-
-        <section className="movements-product-card" aria-label="Producto consultado">
-          <div className="movements-product-copy">
-            <div className="movements-product-eyebrow">
-              <span className="movements-product-sku">{productSummary.sku}</span>
-              {productSummary.brand && <span className="modal-brand movements-brand">{productSummary.brand}</span>}
+        <section className="movements-context-bar" aria-label="Producto consultado">
+          <div className="movements-context-left">
+            <Button type="button" className="movements-back-btn" onClick={onBack} aria-label="Volver al catálogo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M19 12H5m6-6-6 6 6 6" />
+              </svg>
+              <span>Catálogo</span>
+            </Button>
+            <div className="movements-product-copy">
+              <div className="movements-product-eyebrow">
+                <span className="movements-product-sku">{productSummary.sku}</span>
+                {productSummary.brand && <span className="movements-brand-text">{productSummary.brand}</span>}
+              </div>
+              <h1 className="movements-product-title">{productSummary.description || productSummary.sku}</h1>
             </div>
-            <h1 className="movements-product-title">{productSummary.description || productSummary.sku}</h1>
           </div>
+
           {showStockBadge && (
             <div className={cn('movements-product-stock', isOut && 'is-out')}>
               <span className="stock-amount">
@@ -209,7 +233,50 @@ export function MovementsScreen({
         </section>
 
         <section className="movements-filters" aria-label="Filtros de movimientos">
-          <div className="movements-date-bar">
+          <div className="movements-ops-row">
+            <div className="movements-ops-strip" role="group" aria-label="Filtrar por operación">
+              <button
+                type="button"
+                className={cn('movements-op-chip', selectedOps.length === 0 && 'is-active')}
+                aria-pressed={selectedOps.length === 0}
+                onClick={() => { setSelectedOps([]); setPage(1); }}
+              >
+                Todas
+              </button>
+              {movementOperations.map(op => {
+                const active = selectedOps.includes(op.code);
+                return (
+                  <button
+                    key={op.code}
+                    type="button"
+                    className={cn('movements-op-chip', active && 'is-active')}
+                    aria-pressed={active}
+                    title={op.label}
+                    onClick={() => toggleOperation(op.code)}
+                  >
+                    <span className="movements-op-code">{op.code}</span>
+                    <span className="movements-op-name">{op.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className={cn('movements-date-toggle', (datesOpenMobile || hasDateFilter) && 'is-active')}
+              aria-expanded={datesOpenMobile}
+              aria-controls="movementsDatePanel"
+              onClick={() => setDatesOpenMobile(open => !open)}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <path d="M16 2v4M8 2v4M3 10h18" />
+              </svg>
+              <span>{dateToggleLabel}</span>
+            </button>
+          </div>
+
+          <div id="movementsDatePanel" className={cn('movements-date-bar', datesOpenMobile && 'is-open')}>
             <div className="movements-date-inputs">
               <div className="sup-field">
                 <label htmlFor="movDateFrom">Desde</label>
@@ -251,38 +318,11 @@ export function MovementsScreen({
               )}
             </div>
           </div>
-
-          <div className="movements-ops-bar" role="group" aria-label="Filtrar por operación">
-            <button
-              type="button"
-              className={cn('movements-op-chip', selectedOps.length === 0 && 'is-active')}
-              aria-pressed={selectedOps.length === 0}
-              onClick={() => { setSelectedOps([]); setPage(1); }}
-            >
-              Todas
-            </button>
-            {movementOperations.map(op => {
-              const active = selectedOps.includes(op.code);
-              return (
-                <button
-                  key={op.code}
-                  type="button"
-                  className={cn('movements-op-chip', `is-${op.tone}`, active && 'is-active')}
-                  aria-pressed={active}
-                  title={op.label}
-                  onClick={() => toggleOperation(op.code)}
-                >
-                  <span className="movements-op-code">{op.code}</span>
-                  <span className="movements-op-name">{op.label}</span>
-                </button>
-              );
-            })}
-          </div>
         </section>
 
         {invalidRange ? (
           <div className="empty-state" role="alert">
-            <span>La fecha "Desde" no puede ser mayor que la fecha "Hasta".</span>
+            <span>La fecha "Desde" no puede ser mayor que "Hasta".</span>
           </div>
         ) : error ? (
           <div className="empty-state" role="alert">
@@ -299,26 +339,40 @@ export function MovementsScreen({
           <div className="empty-state" role="status">
             <span>
               {hasFilters
-                ? 'No se encontraron movimientos con los filtros aplicados.'
-                : 'Este producto no tiene movimientos registrados en el depósito 01.'}
+                ? 'No hay movimientos para los filtros seleccionados.'
+                : 'Este producto no registra movimientos en el depósito 01.'}
             </span>
             {hasFilters && (
               <Button type="button" className="catalog-retry" onClick={clearFilters}>
-                Mostrar todos
+                Ver todos los movimientos
               </Button>
             )}
           </div>
         ) : (
           <>
-            <div className="movements-meta-bar" aria-live="polite">
-              <span>
+            <div className="movements-ledger-bar" aria-live="polite">
+              <span className="movements-ledger-count">
                 {loading
-                  ? 'Actualizando movimientos…'
-                  : `${rows.length} ${rows.length === 1 ? 'movimiento' : 'movimientos'} · Pág. ${data?.page ?? page}`}
+                  ? 'Actualizando…'
+                  : `${rows.length} ${rows.length === 1 ? 'movimiento' : 'movimientos'} en pág. ${data?.page ?? page}`}
               </span>
+              <div className="movements-ledger-figures">
+                <span className="movements-figure is-pos">
+                  <small>Entradas</small>
+                  <strong>+{quantity.format(pageTotals.entries)}</strong>
+                </span>
+                <span className="movements-figure is-neg">
+                  <small>Salidas</small>
+                  <strong>−{quantity.format(pageTotals.exits)}</strong>
+                </span>
+                <span className={cn('movements-figure', pageTotals.net > 0 ? 'is-pos' : pageTotals.net < 0 ? 'is-neg' : '')}>
+                  <small>Neto</small>
+                  <strong>{formatSignedQuantity(pageTotals.net)}</strong>
+                </span>
+              </div>
             </div>
 
-            {/* Desktop table */}
+            {/* Desktop ledger table */}
             <div className={cn('movements-table-wrap', loading && 'is-loading')}>
               <table className="movements-table" aria-label={`Movimientos de inventario de ${productSummary.sku}`}>
                 <thead>
@@ -360,16 +414,16 @@ export function MovementsScreen({
               </table>
             </div>
 
-            {/* Mobile cards */}
+            {/* Mobile scannable cards */}
             <div className={cn('movements-cards', loading && 'is-loading')}>
               {rows.map((row, index) => {
                 const meta = operationMeta[row.operation];
-                const tone = meta?.tone ?? 'neutral';
+                const tone = row.quantity > 0 ? 'in' : row.quantity < 0 ? 'out' : (meta?.tone ?? 'neutral');
                 return (
-                  <article className="mov-card" key={`${row.operation}-${row.document}-${index}`}>
+                  <article className={cn('mov-card', `is-tone-${tone}`)} key={`${row.operation}-${row.document}-${index}`}>
                     <div className="mov-card-head">
                       <div className="mov-card-op-group">
-                        <span className={cn('mov-op-badge', `is-${tone}`)}>{row.operation}</span>
+                        <span className={cn('mov-op-badge', `is-${meta?.tone ?? 'neutral'}`)}>{row.operation}</span>
                         <span className="mov-card-op-label">{meta?.label ?? row.operation}</span>
                         <span className="mov-card-doc">{row.document || '—'}</span>
                       </div>
@@ -378,19 +432,18 @@ export function MovementsScreen({
                       </span>
                     </div>
 
-                    <div className="mov-card-product">
+                    <div className="mov-card-client-line">
+                      {row.customerName || 'Sin cliente / referencia'}
+                    </div>
+
+                    <div className="mov-card-product-line">
                       <span className="mov-card-sku">{row.sku}</span>
                       <span className="mov-card-desc">{row.description}</span>
                     </div>
 
-                    <div className="mov-card-client">
-                      <small>Cliente / Tercero</small>
-                      <span>{row.customerName || '—'}</span>
-                    </div>
-
                     <div className="mov-card-foot">
-                      <span>Fecha: <strong>{formatIssuedDate(row.issuedAt)}</strong></span>
-                      <span>Vendedor: <strong>{row.seller || '—'}</strong></span>
+                      <span>{formatIssuedDate(row.issuedAt)}</span>
+                      <span>{row.seller ? `Vendedor ${row.seller}` : 'Sin vendedor'}</span>
                     </div>
                   </article>
                 );
@@ -400,7 +453,7 @@ export function MovementsScreen({
             {(page > 1 || data?.hasMore) && (
               <nav className="pagination" aria-label="Páginas de movimientos">
                 <span className="pagination-info">
-                  Página {data?.page ?? page}{data?.hasMore && ' · Más movimientos disponibles'}
+                  Página {data?.page ?? page}{data?.hasMore && ' · Más resultados'}
                 </span>
                 <div className="pagination-btns">
                   <Button
