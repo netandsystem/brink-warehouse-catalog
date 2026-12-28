@@ -9,6 +9,7 @@ export type Product = {
   sku: string;
   description: string;
   description2?: string;
+  brand?: string;
   quantity: number;
   quantityPerPackage: number;
   quantityPerBulk?: number;
@@ -240,12 +241,6 @@ export function ProductList({
                       <span className="dense-description">
                         <Highlight text={product.description || 'Sin descripción'} query={query} />
                       </span>
-                      {product.description2 && (
-                        <span className="dense-description-secondary">
-                          <Highlight text={product.description2} query={query} />
-                        </span>
-                      )}
-                      <Packages product={product} />
                     </div>
                     <Stock product={product} />
                   </div>

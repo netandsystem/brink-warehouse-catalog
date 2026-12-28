@@ -20,6 +20,7 @@ public sealed class SaintCatalogIntegrationTests
                 Assert.Equal("A01", product.Sku);
                 Assert.Equal(-6.125m, product.Quantity);
                 Assert.Equal("Acero cromado", product.Description2);
+                Assert.Equal("Brink", product.Brand);
                 Assert.Equal(4, product.QuantityPerPackage);
                 Assert.Equal(0, product.QuantityPerBulk);
                 Assert.True(product.RequireBatchMultiples);
@@ -30,6 +31,7 @@ public sealed class SaintCatalogIntegrationTests
                 Assert.Equal("B02", product.Sku);
                 Assert.Equal(0m, product.Quantity);
                 Assert.Null(product.Description2);
+                Assert.Null(product.Brand);
                 Assert.Equal(1, product.QuantityPerPackage);
                 Assert.Null(product.QuantityPerBulk);
                 Assert.False(product.RequireBatchMultiples);

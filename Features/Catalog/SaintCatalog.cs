@@ -7,7 +7,7 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
 {
     private const int PageSize = 50;
     private const string SearchSql = """
-        SELECT p.CodProd, p.Descrip, p.Descrip2, COALESCE(s.Existen, 0), pack.Cant, pack.CantB, CONVERT(bit, pack.disponible)
+        SELECT p.CodProd, p.Descrip, p.Descrip2, COALESCE(s.Existen, 0), pack.Cant, pack.CantB, CONVERT(bit, pack.disponible), p.Marca
         FROM dbo.SAPROD AS p
         LEFT JOIN dbo.SAEXIS AS s ON s.CodProd = p.CodProd AND s.CodUbic = @deposit
         LEFT JOIN dbo.SAPROD_01 AS pack ON pack.CodProd = p.CodProd
@@ -38,12 +38,15 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
             var sku = reader.GetString(0).Trim();
             var description = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
             var description2 = reader.IsDBNull(2) ? null : reader.GetString(2).Trim();
+            if (string.IsNullOrEmpty(description2)) description2 = null;
+            var brand = reader.IsDBNull(7) ? null : reader.GetString(7).Trim();
+            if (string.IsNullOrEmpty(brand)) brand = null;
             var quantityPerPackage = reader.IsDBNull(4) ? 1 : (int)Math.Max(1, reader.GetDecimal(4));
             int? quantityPerBulk = reader.IsDBNull(5) ? null : (int)decimal.Truncate(reader.GetDecimal(5));
             imageMap.TryGetValue(sku, out var fileName);
             products.Add(new CatalogProduct(sku, description, description2, reader.GetDecimal(3),
                 quantityPerPackage, quantityPerBulk, fileName is null ? null : $"/product-images/{fileName}",
-                RequireBatchMultiples: !reader.IsDBNull(6) && reader.GetBoolean(6)));
+                RequireBatchMultiples: !reader.IsDBNull(6) && reader.GetBoolean(6), Brand: brand));
         }
 
         var hasMore = products.Count > PageSize;
@@ -77,5 +80,5 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
 }
 
 internal sealed record CatalogProduct(string Sku, string Description, string? Description2, decimal Quantity,
-    int QuantityPerPackage, int? QuantityPerBulk, string? ImageUrl, ProductLocationView? Location = null, bool RequireBatchMultiples = false);
+    int QuantityPerPackage, int? QuantityPerBulk, string? ImageUrl, ProductLocationView? Location = null, bool RequireBatchMultiples = false, string? Brand = null);
 internal sealed record CatalogPage(IReadOnlyList<CatalogProduct> Products, int Page, bool HasMore, bool ImagesAvailable, bool LocationsAvailable = false);
