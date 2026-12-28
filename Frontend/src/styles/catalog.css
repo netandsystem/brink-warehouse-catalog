@@ -327,7 +327,7 @@ button.dense-thumb { cursor: zoom-in; }
   .dense-stock { grid-area: qty; justify-content: start; line-height: 16px; margin-top: -2px; }
   .dense-copy .package-counts { margin-top: 2px; gap: 2px 4px; }
   .location-cell { grid-area: location; }
-  .location-values { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .location-values { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .location-step {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: baseline;
