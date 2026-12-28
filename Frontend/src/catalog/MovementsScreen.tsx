@@ -396,8 +396,9 @@ export function MovementsScreen({
                         <td className="mov-cell-sku">{row.sku}</td>
                         <td className="mov-cell-desc">{row.description}</td>
                         <td className="mov-cell-op">
-                          <span className={cn('mov-op-badge', `is-${tone}`)} title={meta?.label ?? row.operation}>
-                            {row.operation}
+                          <span className="mov-op-cell-inner">
+                            <span className={cn('mov-op-badge', `is-${tone}`)}>{row.operation}</span>
+                            <span className="mov-op-label">{meta?.label ?? row.operation}</span>
                           </span>
                         </td>
                         <td className="mov-cell-mono">{row.document || '—'}</td>

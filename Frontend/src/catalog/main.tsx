@@ -56,6 +56,7 @@ function Catalog() {
   const [closing, setClosing] = useState(false);
   const [movementsSku, setMovementsSku] = useState<string | null>(readMovementsSkuFromUrl);
   const [movementsProduct, setMovementsProduct] = useState<Product | undefined>();
+  const returnFromMovementsRef = useRef<{ product: Product; scrollY: number } | null>(null);
 
   // Supervisor UI state
   const [loginOpen, setLoginOpen] = useState(false);
@@ -166,15 +167,33 @@ function Catalog() {
     return () => clearTimeout(id);
   }, [closing]);
 
+  const restoreCatalogFromMovements = useCallback(() => {
+    const saved = returnFromMovementsRef.current;
+    returnFromMovementsRef.current = null;
+    setMovementsSku(null);
+    setMovementsProduct(undefined);
+    if (saved) {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: saved.scrollY, behavior: 'instant' });
+        setSelected(saved.product);
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, []);
+
   useEffect(() => {
     const onPopState = () => {
       const next = readMovementsSkuFromUrl();
-      setMovementsSku(next);
-      if (!next) setMovementsProduct(undefined);
+      if (!next) {
+        restoreCatalogFromMovements();
+      } else {
+        setMovementsSku(next);
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [restoreCatalogFromMovements]);
 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -463,6 +482,7 @@ function Catalog() {
   }
 
   function openMovements(target: Product) {
+    returnFromMovementsRef.current = { product: target, scrollY: window.scrollY };
     if (detail.current?.open) detail.current.close();
     setMovementsProduct(target);
     setMovementsSku(target.sku);
@@ -473,12 +493,10 @@ function Catalog() {
   }
 
   function closeMovements() {
-    setMovementsSku(null);
-    setMovementsProduct(undefined);
     const url = new URL(window.location.href);
     url.searchParams.delete('movimientos');
     window.history.pushState({}, '', url.pathname + url.search);
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    restoreCatalogFromMovements();
   }
 
   const interval = data.interval % 60 === 0 ? `${data.interval / 60}m` : `${data.interval}s`;
