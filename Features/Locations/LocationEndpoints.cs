@@ -279,7 +279,7 @@ internal static class LocationEndpoints
         var allBlank = string.IsNullOrWhiteSpace(warehouse) && string.IsNullOrWhiteSpace(aisle) && string.IsNullOrWhiteSpace(bin) && string.IsNullOrWhiteSpace(level);
         if (allBlank) return null;
         var values = new[] { warehouse?.Trim(), aisle?.Trim()?.ToUpperInvariant(), bin?.Trim(), level?.Trim() };
-        if (values.Any(string.IsNullOrWhiteSpace) || values.Any(x => x!.Length > 32)) { error = "Completa almacén, pasillo, casilla y nivel."; return null; }
+        if (values.Any(string.IsNullOrWhiteSpace) || values.Any(x => x!.Length > 32)) { error = "Completa almacén, estante, casilla y nivel."; return null; }
         if (!new[] { "1", "2", "3" }.Contains(values[0]) || !new[] { "A", "B", "C" }.Contains(values[1]) || !Enumerable.Range(1, 50).Select(x => x.ToString()).Contains(values[2]) || !Enumerable.Range(1, 50).Select(x => x.ToString()).Contains(values[3])) { error = "Selecciona valores válidos para la ubicación."; return null; }
         return new LocationValues(values[0], values[1]!, values[2]!, values[3]!);
     }

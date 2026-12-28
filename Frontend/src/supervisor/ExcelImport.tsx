@@ -7,8 +7,8 @@ import type { Save } from './editor';
 export function parseLocationRows(entries: string[][], requireHeader: boolean): LocationInput[] {
   const rows = entries.map((cells, index) => ({ cells: cells.map(cell => cell.trim()), number: index + 1 })).filter(row => row.cells.some(Boolean));
   const header = rows[0]?.cells.join('|').toLowerCase().replace('almacén','almacen');
-  if (header === 'sku|almacen|pasillo|casilla|nivel') rows.shift();
-  else if (requireHeader) throw new Error('Usa los encabezados SKU, Almacén, Pasillo, Casilla y Nivel en ese orden.');
+  if (header === 'sku|almacen|estante|casilla|nivel' || header === 'sku|almacen|pasillo|casilla|nivel') rows.shift();
+  else if (requireHeader) throw new Error('Usa los encabezados SKU, Almacén, Estante, Casilla y Nivel en ese orden.');
   if (!rows.length || rows.length > 500) throw new Error('Incluye entre 1 y 500 filas con SKU.');
   const seen = new Set<string>();
   return rows.map(({ cells, number }) => {
@@ -71,7 +71,7 @@ export function ExcelImport({preview, save, saving}: {
     <p>Usa la primera hoja de un archivo .xlsx con una fila por producto y estos encabezados.</p>
     <table className="excel-example"><thead><tr><th>SKU</th>{fields.map(([key,label]) => <th key={key}>{label}</th>)}</tr></thead>
       <tbody><tr><td>10021</td><td>1</td><td>A</td><td>4</td><td>2</td></tr><tr><td>10032</td><td>2</td><td>B</td><td>12</td><td>1</td></tr></tbody></table>
-    <p>Almacén: 1 a 3; pasillo: A, B o C; casilla y nivel: 1 a 50. Admite hasta 500 SKU sin repetir. Para quitar una ubicación, deja en blanco almacén, pasillo, casilla y nivel.</p>
+    <p>Almacén: 1 a 3; estante: A, B o C; casilla y nivel: 1 a 50. Admite hasta 500 SKU sin repetir. Para quitar una ubicación, deja en blanco almacén, estante, casilla y nivel.</p>
     <a className="template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>Descargar plantilla Excel</a>
     <label>Archivo de Excel<input id="excelFile" ref={file} type="file" accept=".xlsx" disabled={saving} onChange={event => {
       if (paste.current) paste.current.value = '';

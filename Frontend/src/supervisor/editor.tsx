@@ -89,7 +89,7 @@ export function LocationEditor({products, batch = false, saving, save, cancel}: 
       }
       const filled = fields.filter(([key]) => row[key]).length;
       if (filled !== 4 && (batch || filled !== 0)) {
-        setFeedback(`Completa almacén, pasillo, casilla y nivel del SKU ${product.sku}.`);
+        setFeedback(`Completa almacén, estante, casilla y nivel del SKU ${product.sku}.`);
         return;
       }
       if (filled === 0 && !product.aisle) {setFeedback('El producto ya está sin ubicación.');return;}
