@@ -723,6 +723,7 @@ function Catalog() {
             <div className="modal-body">
               <div className="modal-info">
                 <div className="modal-copy">
+                  {product.brand && <div className="modal-brand">{product.brand}</div>}
                   <div className="modal-desc" id="modalDesc">{product.description || product.sku}</div>
                   {product.description2 && <div className="modal-description-secondary">{product.description2}</div>}
                   <Packages product={product} />

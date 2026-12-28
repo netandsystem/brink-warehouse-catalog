@@ -406,8 +406,21 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 .modal-body { border-top: 1px solid var(--catalog-edge); padding-top: 12px; }
 .modal-info { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .modal-copy { min-width: 0; }
-.modal-desc { font-size: 14px; }
-.modal-description-secondary, .modal-pack-rule { font-size: 12px; }
+.modal-brand {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--catalog-route-bg);
+  color: var(--catalog-route);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.modal-desc { font-size: 14px; font-weight: 600; color: var(--catalog-ink); }
+.modal-description-secondary { font-size: 12.5px; margin-top: 2px; color: var(--catalog-muted); }
+.modal-pack-rule { font-size: 12px; }
 .modal-body .package-counts { margin-top: 7px; }
 .modal-body .package-counts span { font-size: 11px; }
 .modal-stock { font-size: 17px; }
