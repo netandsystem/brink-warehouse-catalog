@@ -1970,7 +1970,7 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 }
 
 .movements-inner {
-  max-width: 1200px;
+  max-width: 1560px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -2914,8 +2914,8 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   font-size: 11.5px;
   line-height: 1.35;
   color: var(--catalog-muted);
-  min-width: 140px;
-  max-width: 220px;
+  min-width: 160px;
+  max-width: 340px;
   overflow-wrap: anywhere;
 }
 
