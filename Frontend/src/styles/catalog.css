@@ -2526,34 +2526,36 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   }
 }
 
-/* Quick Date Presets */
+/* Contained Segmented Quick Date Presets */
 .movements-preset-seg {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--mov-field-edge);
+  border-radius: 10px;
+  background: var(--catalog-paper);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .movements-preset-seg-btn {
-  height: 32px;
-  border: 1px solid var(--mov-field-edge);
-  border-radius: 8px;
-  background: var(--catalog-paper);
-  color: var(--catalog-ink);
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--catalog-muted);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   cursor: pointer;
   transition:
     background-color 130ms ease,
-    border-color 130ms ease,
     color 130ms ease,
     box-shadow 130ms ease,
     transform 90ms ease;
 }
 
 .movements-preset-seg-btn:hover {
-  border-color: var(--catalog-route);
   background: var(--catalog-route-bg);
   color: var(--catalog-route);
 }
@@ -2564,30 +2566,27 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 
 .movements-preset-seg-btn:focus-visible {
   outline: 2px solid #cd2117;
-  outline-offset: 2px;
+  outline-offset: -1px;
 }
 
 .movements-preset-seg-btn.is-active {
   background: var(--catalog-route);
-  border-color: var(--catalog-route);
   color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 2px 6px rgba(24, 63, 86, 0.22);
+  box-shadow: 0 1px 3px rgba(24, 63, 86, 0.28);
 }
 
 :root[data-theme="dark"] .movements-preset-seg-btn.is-active {
   background: #70c1bf;
-  border-color: #70c1bf;
   color: #12161a;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) .movements-preset-seg-btn.is-active {
     background: #70c1bf;
-    border-color: #70c1bf;
     color: #12161a;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   }
 }
 
