@@ -6,6 +6,8 @@ import type { LocationInput } from '@/lib/location';
 import { Header } from './Header';
 import { Banners } from './Banners';
 import { InstallSheet } from './InstallSheet';
+import { SessionExpiryNotice } from './SessionExpiryNotice';
+import { MovementsScreen } from './MovementsScreen';
 import { useInstall } from './useInstall';
 import { useCatalog } from './useCatalog';
 import { useSupervisor } from './useSupervisor';
@@ -33,6 +35,14 @@ import '@/styles/tailwind.css';
 import '@/styles/catalog-shell.css';
 import '@/styles/catalog.css';
 
+function readMovementsSkuFromUrl() {
+  try {
+    return new URLSearchParams(window.location.search).get('movimientos')?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 function Catalog() {
   const data = useCatalog();
   const install = useInstall();
@@ -45,6 +55,9 @@ function Catalog() {
   const [selected, setSelected] = useState<Product>();
   const [zoomed, setZoomed] = useState<Product>();
   const [closing, setClosing] = useState(false);
+  const [movementsSku, setMovementsSku] = useState<string | null>(readMovementsSkuFromUrl);
+  const [movementsProduct, setMovementsProduct] = useState<Product | undefined>();
+  const returnFromMovementsRef = useRef<{ product: Product; scrollY: number } | null>(null);
 
   // Supervisor UI state
   const [loginOpen, setLoginOpen] = useState(false);
@@ -72,8 +85,8 @@ function Catalog() {
   const [undoRows, setUndoRows] = useState<LocationInput[]>([]);
   const [toolbarError, setToolbarError] = useState('');
 
-  const hasOpenEditorRef = useRef(false);
-  hasOpenEditorRef.current = editTargets.length > 0 || excelOpen;
+  const hasDraftRef = useRef(false);
+  hasDraftRef.current = editTargets.length > 0 || excelOpen || (batchMode && selection.size > 0);
 
   const clearSupervisorWorkspace = useCallback(() => {
     setOnlyMissing(false);
@@ -90,13 +103,10 @@ function Catalog() {
 
   const supervisor = useSupervisor({
     onPassiveExpiration: () => {
-      if (hasOpenEditorRef.current) {
-        setLoginReauth(true);
-        setLoginOpen(true);
-      } else {
-        clearSupervisorWorkspace();
-        setExpiredNotice(true);
-      }
+      setHistoryOpen(false);
+      setConfirmCancelBatch(false);
+      if (!hasDraftRef.current) clearSupervisorWorkspace();
+      setExpiredNotice(true);
     }
   });
 
@@ -155,9 +165,38 @@ function Catalog() {
     return () => clearTimeout(id);
   }, [closing]);
 
+  const restoreCatalogFromMovements = useCallback(() => {
+    const saved = returnFromMovementsRef.current;
+    returnFromMovementsRef.current = null;
+    setMovementsSku(null);
+    setMovementsProduct(undefined);
+    if (saved) {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: saved.scrollY, behavior: 'instant' });
+        setSelected(saved.product);
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = readMovementsSkuFromUrl();
+      if (!next) {
+        restoreCatalogFromMovements();
+      } else {
+        setMovementsSku(next);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [restoreCatalogFromMovements]);
+
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       const anyModalOpen =
+        !!movementsSku ||
         detail.current?.open ||
         image.current?.open ||
         loginOpen ||
@@ -172,7 +211,7 @@ function Catalog() {
     };
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, [loginOpen, confirmCancelBatch, editTargets.length, excelOpen, historyOpen]);
+  }, [movementsSku, loginOpen, confirmCancelBatch, editTargets.length, excelOpen, historyOpen]);
 
   function closeDetail() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) detail.current?.close();
@@ -193,13 +232,14 @@ function Catalog() {
   }
 
   function handleSessionExpiredDuringOperation(preserveOpenForm: boolean) {
-    if (preserveOpenForm && hasOpenEditorRef.current) {
+    supervisor.markExpired();
+    setHistoryOpen(false);
+    setConfirmCancelBatch(false);
+    if (!hasDraftRef.current) clearSupervisorWorkspace();
+    setExpiredNotice(true);
+    if (preserveOpenForm && hasDraftRef.current) {
       setLoginReauth(true);
       setLoginOpen(true);
-    } else {
-      supervisor.markExpired();
-      clearSupervisorWorkspace();
-      setExpiredNotice(true);
     }
   }
 
@@ -210,27 +250,30 @@ function Catalog() {
       setLoginOpen(false);
       setLoginReauth(false);
       setExpiredNotice(false);
-      if (wasReauth) {
+      if (wasReauth && result.session?.cedula === supervisor.lastCedula) {
         setReauthCounter(value => value + 1);
+      } else if (wasReauth) {
+        clearSupervisorWorkspace();
+        setNotice('Iniciaste sesión con otra cédula. Los cambios pendientes no se guardaron.');
       }
     }
     return result;
   }
 
+  function openSupervisorLogin() {
+    setLoginReauth(hasDraftRef.current);
+    setLoginOpen(true);
+  }
+
   function handleCloseLogin() {
-    const wasReauth = loginReauth;
     setLoginOpen(false);
     setLoginReauth(false);
-    if (wasReauth) {
-      // User cancelled reauth -> leave read-only catalog without saving.
-      supervisor.markExpired();
-      clearSupervisorWorkspace();
-      setExpiredNotice(true);
-    }
+    if (hasDraftRef.current && !supervisor.session) setExpiredNotice(true);
   }
 
   async function handleLogout() {
     if (saveLock.current) return;
+    supervisor.stopActivity();
     const ok = await supervisor.logout();
     if (ok) {
       clearSupervisorWorkspace();
@@ -316,9 +359,12 @@ function Catalog() {
       }
       if (!response.ok) return map;
       const payload = await response.json();
+      const requestedSkus = new Map(skus.map(sku => [sku.toUpperCase(), sku]));
       for (const row of payload.rows ?? []) {
+        const requested = requestedSkus.get(row.sku.toUpperCase());
+        if (!requested || row.error || (row.before && !row.expectedVersion)) continue;
         map.set(
-          row.sku,
+          requested,
           row.before
             ? { ...row.before, version: row.expectedVersion ?? null }
             : null
@@ -403,6 +449,7 @@ function Catalog() {
   }
 
   function togglePick(items: Product[], forceChecked?: boolean) {
+    supervisor.recordActivity();
     const next = new Map(selection);
     for (const item of items) {
       const shouldAdd = forceChecked ?? !next.has(item.sku);
@@ -435,9 +482,28 @@ function Catalog() {
   }
 
   function openSingleEdit(target: Product) {
+    supervisor.recordActivity();
     if (detail.current?.open) detail.current.close();
     setEditIsBatch(false);
     setEditTargets([target]);
+  }
+
+  function openMovements(target: Product) {
+    returnFromMovementsRef.current = { product: target, scrollY: window.scrollY };
+    if (detail.current?.open) detail.current.close();
+    setMovementsProduct(target);
+    setMovementsSku(target.sku);
+    const url = new URL(window.location.href);
+    url.searchParams.set('movimientos', target.sku);
+    window.history.pushState({ movementsSku: target.sku }, '', url.pathname + url.search);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function closeMovements() {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('movimientos');
+    window.history.pushState({}, '', url.pathname + url.search);
+    restoreCatalogFromMovements();
   }
 
   const interval = data.interval % 60 === 0 ? `${data.interval / 60}m` : `${data.interval}s`;
@@ -459,49 +525,59 @@ function Catalog() {
               session={supervisor.session}
               supervisorAvailable={supervisor.available}
               busy={saving}
-              onOpenLogin={() => { setExpiredNotice(false); setLoginReauth(false); setLoginOpen(true); }}
+              onOpenLogin={openSupervisorLogin}
               onLogout={() => void handleLogout()}
             />
 
-            <div className="search-bar-wrap">
-              <div className="search-inner">
-                <div className="search-input-box">
-                  <span className="search-icon" aria-hidden="true">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="11" cy="11" r="8" />
-                      <path d="m21 21-4.3-4.3" />
-                    </svg>
+            {!movementsSku && (
+              <div className="search-bar-wrap">
+                <div className="search-inner">
+                  <div className="search-input-box">
+                    <span className="search-icon" aria-hidden="true">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="11" cy="11" r="8" />
+                        <path d="m21 21-4.3-4.3" />
+                      </svg>
+                    </span>
+                    <Input
+                      ref={search}
+                      id="searchInput"
+                      className="search-input"
+                      type="search"
+                      maxLength={80}
+                      aria-label="Buscar por código o descripción"
+                      placeholder="Buscar por código o descripción..."
+                      value={data.query}
+                      onChange={event => data.search(event.target.value)}
+                    />
+                    <Button
+                      className={'search-clear' + (data.query.trim() ? ' visible' : '')}
+                      type="button"
+                      aria-label="Limpiar búsqueda"
+                      onClick={() => { data.search(''); search.current?.focus(); }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                      </svg>
+                    </Button>
+                    <span className="kbd-hint" aria-hidden="true">/</span>
+                  </div>
+                  <span className="results-count" aria-live="polite">
+                    {hasResult && `${total} ${total === 1 ? 'ítem' : 'ítems'} · Pág. ${data.result?.page}`}
                   </span>
-                  <Input
-                    ref={search}
-                    id="searchInput"
-                    className="search-input"
-                    type="search"
-                    maxLength={80}
-                    aria-label="Buscar por código o descripción"
-                    placeholder="Buscar por código o descripción..."
-                    value={data.query}
-                    onChange={event => data.search(event.target.value)}
-                  />
-                  <Button
-                    className={'search-clear' + (data.query.trim() ? ' visible' : '')}
-                    type="button"
-                    aria-label="Limpiar búsqueda"
-                    onClick={() => { data.search(''); search.current?.focus(); }}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
-                      <path d="M18 6 6 18M6 6l12 12" />
-                    </svg>
-                  </Button>
-                  <span className="kbd-hint" aria-hidden="true">/</span>
                 </div>
-                <span className="results-count" aria-live="polite">
-                  {hasResult && `${total} ${total === 1 ? 'ítem' : 'ítems'} · Pág. ${data.result?.page}`}
-                </span>
               </div>
-            </div>
+            )}
           </div>
 
+          {movementsSku ? (
+            <MovementsScreen
+              sku={movementsSku}
+              initialProduct={data.result?.products.find(item => item.sku === movementsSku) ?? movementsProduct}
+              onBack={closeMovements}
+            />
+          ) : (
+          <>
           <Banners
             locationsAvailable={available}
             refreshError={data.refreshError}
@@ -512,15 +588,16 @@ function Catalog() {
             <div className="banner-stack">
               <div className="sup-expired-banner banner-inner" role="status">
                 <span>
-                  <strong>Tu sesión de supervisor venció.</strong> Puedes seguir consultando el catálogo normalmente.
+                  <strong>Tu sesión de supervisor venció.</strong>{' '}
+                  {hasDraftRef.current ? 'Tu borrador sigue disponible en esta pestaña.' : 'Puedes seguir consultando el catálogo.'}
                 </span>
                 <div className="sup-expired-actions">
                   <button
                     type="button"
                     className="sup-expired-relogin"
-                    onClick={() => { setExpiredNotice(false); setLoginReauth(false); setLoginOpen(true); }}
+                    onClick={openSupervisorLogin}
                   >
-                    Acceso supervisor
+                    {hasDraftRef.current ? 'Ingresar y recuperar borrador' : 'Acceso supervisor'}
                   </button>
                   <button
                     type="button"
@@ -538,7 +615,8 @@ function Catalog() {
           <main className="catalog-content">
             <div className="catalog-inner">
               {supervisor.session && (
-                <div className="sup-toolbar" role="region" aria-label="Herramientas de supervisor">
+                <div className="sup-toolbar" role="region" aria-label="Herramientas de supervisor"
+                  onClickCapture={supervisor.recordActivity} onChangeCapture={supervisor.recordActivity}>
                   <div className="sup-toolbar-actions">
                     <Button
                       type="button"
@@ -681,6 +759,8 @@ function Catalog() {
               )}
             </div>
           </main>
+          </>
+          )}
         </section>
       </div>
 
@@ -729,6 +809,16 @@ function Catalog() {
                 </div>
                 <Stock product={product} detail />
               </div>
+              <Button
+                type="button"
+                className="modal-movements-btn"
+                onClick={() => openMovements(product)}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 12h18M3 6h18M3 18h12" />
+                </svg>
+                <span>Ver movimientos</span>
+              </Button>
             </div>
           </>
         )}
@@ -743,8 +833,8 @@ function Catalog() {
       </dialog>
 
       {/* Batch selection floating bar */}
-      {supervisor.session && batchMode && (
-        <div className="sup-floating-bar" role="region" aria-label="Selección masiva">
+      {!movementsSku && supervisor.session && batchMode && (
+        <div className="sup-floating-bar" role="region" aria-label="Selección masiva" onClickCapture={supervisor.recordActivity}>
           <strong aria-live="polite">
             {selection.size === 1 ? '1 producto seleccionado' : `${selection.size} productos seleccionados`}
           </strong>
@@ -802,6 +892,8 @@ function Catalog() {
 
       {/* Supervisor Dialogs */}
       <LocationEditDialog
+        suspended={!supervisor.session || loginOpen}
+        onActivity={supervisor.recordActivity}
         products={editTargets}
         batch={editIsBatch}
         saving={saving}
@@ -812,6 +904,8 @@ function Catalog() {
       />
 
       <ExcelImportDialog
+        suspended={!supervisor.session || loginOpen}
+        onActivity={supervisor.recordActivity}
         open={excelOpen}
         saving={saving}
         reauthCounter={reauthCounter}
@@ -821,7 +915,8 @@ function Catalog() {
       />
 
       <HistoryDialog
-        open={historyOpen}
+        onActivity={supervisor.recordActivity}
+        open={historyOpen && Boolean(supervisor.session)}
         loading={historyLoading}
         error={historyError}
         validationError={historyValidationError}
@@ -849,6 +944,13 @@ function Catalog() {
         onClose={handleCloseLogin}
       />
 
+      <SessionExpiryNotice
+        warning={supervisor.warning}
+        deadline={supervisor.warningDeadline}
+        busy={supervisor.activityStatus.busy}
+        error={supervisor.activityStatus.error}
+        onContinue={supervisor.continueSession}
+      />
       <InstallSheet {...install} />
     </>
   );

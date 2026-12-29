@@ -20,10 +20,11 @@ public sealed class WarehouseMigrationTests
         var pendingChanges = db.Database.HasPendingModelChanges();
 
         // 3. Verificar: el esquema nuevo incluye acceso, ubicaciones, auditoría e índice compuesto del historial sin depender de Saint.
-        Assert.Contains(db.Database.GetMigrations(), name => name.EndsWith("_AddLocationWarehouse", StringComparison.Ordinal));
-        Assert.Contains(db.Database.GetMigrations(), name => name.EndsWith("_AddLocationChangesSkuHistoryIndex", StringComparison.Ordinal));
         Assert.False(pendingChanges);
-        Assert.Contains("IX_LocationChanges_Sku_ChangedAtUtc_Id", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE [ProductLocations] ADD [Warehouse] nvarchar(32) NULL", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE [LocationChanges] ADD [BeforeWarehouse] nvarchar(32) NULL", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE [LocationChanges] ADD [AfterWarehouse] nvarchar(32) NULL", sql, StringComparison.Ordinal);
+        Assert.Contains("ON [LocationChanges] ([Sku], [ChangedAtUtc] DESC, [Id] DESC)", sql, StringComparison.Ordinal);
         Assert.Contains("rowversion", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("SAPROD", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("SAEXIS", sql, StringComparison.OrdinalIgnoreCase);

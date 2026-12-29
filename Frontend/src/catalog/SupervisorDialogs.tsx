@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 're
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
-import { fields, formatLocation, locationOptions, type Location, type LocationInput } from '@/lib/location';
+import { DatePicker, toDateInputValue } from '@/components/ui/date-picker';
+import { buildLocationRows, fields, formatLocation, locationOptions, type Location, type LocationInput } from '@/lib/location';
 import { parseLocationRows } from '@/supervisor/ExcelImport';
 import { readLocationWorkbook } from '@/supervisor/workbook';
 import { closeIcon, type Product } from './products';
@@ -179,6 +180,8 @@ export function LoginDialog({
 
 export function LocationEditDialog({
   products,
+  suspended,
+  onActivity,
   batch,
   saving,
   reauthCounter,
@@ -187,6 +190,8 @@ export function LocationEditDialog({
   onClose
 }: {
   products: Product[];
+  suspended: boolean;
+  onActivity: () => void;
   batch: boolean;
   saving: boolean;
   reauthCounter: number;
@@ -198,7 +203,7 @@ export function LocationEditDialog({
   const [dialogEl, setDialogEl] = useState<HTMLDialogElement | null>(null);
   const [values, setValues] = useState<Location>({});
   const [initialValues, setInitialValues] = useState<Location>({});
-  const [versions, setVersions] = useState<Record<string, string | null>>({});
+  const [latestLocations, setLatestLocations] = useState(new Map<string, Product['location'] | null>());
   const [feedback, setFeedback] = useState('');
   const [noChangesTip, setNoChangesTip] = useState(false);
   const noChangesTimer = useRef<number | undefined>(undefined);
@@ -215,12 +220,12 @@ export function LocationEditDialog({
     const el = dialog.current;
     setDialogEl(el);
     if (!el) return;
-    if (open && !el.open) {
+    if (open && !suspended && !el.open) {
       el.showModal();
-    } else if (!open && el.open) {
+    } else if ((!open || suspended) && el.open) {
       el.close();
     }
-  }, [open]);
+  }, [open, suspended]);
 
   useEffect(() => {
     if (!open) return;
@@ -232,9 +237,7 @@ export function LocationEditDialog({
     };
     setValues(initial);
     setInitialValues(initial);
-    const nextVersions: Record<string, string | null> = {};
-    for (const p of products) nextVersions[p.sku] = p.location?.version ?? null;
-    setVersions(nextVersions);
+    setLatestLocations(new Map());
     setFeedback('');
     setNoChangesTip(false);
     window.clearTimeout(noChangesTimer.current);
@@ -252,37 +255,14 @@ export function LocationEditDialog({
         return (key === 'aisle' ? curr.toUpperCase() : curr) !== (key === 'aisle' ? orig.toUpperCase() : orig);
       });
 
-  function buildRows(overrideVersions?: Record<string, string | null>): { rows?: LocationInput[]; error?: string } {
-    const activeVersions = overrideVersions ?? versions;
-    const rows: LocationInput[] = [];
-    for (const product of products) {
-      const row: LocationInput = { sku: product.sku, expectedVersion: activeVersions[product.sku] ?? null };
-      for (const [key, label] of fields) {
-        const selected = values[key]?.trim() || (batch ? product.location?.[key] : '') || '';
-        const value = key === 'aisle' ? selected.toUpperCase() : selected;
-        if (value && !locationOptions[key].includes(value)) {
-          return { error: `Selecciona una opción válida para ${label.toLowerCase()} del SKU ${product.sku}.` };
-        }
-        row[key] = value;
-      }
-      const filled = fields.filter(([key]) => row[key]).length;
-      if (filled !== 4 && (batch || filled !== 0)) {
-        return { error: `Completa almacén, estante, casilla y nivel del SKU ${product.sku}.` };
-      }
-      if (filled === 0 && !product.location?.aisle) {
-        return { error: 'El producto ya está sin ubicación.' };
-      }
-      rows.push(row);
-    }
-    if (batch && !fields.some(([key]) => values[key]?.trim())) {
-      return { error: 'Completa al menos un campo.' };
-    }
-    return { rows };
-  }
-
-  async function attemptSave(overrideVersions?: Record<string, string | null>) {
+  async function attemptSave(overrides = latestLocations) {
     if (saving) return;
-    const built = buildRows(overrideVersions);
+    const targets = products.map(product => {
+      const observed = overrides.get(product.sku);
+      const location = observed === undefined ? product.location : observed;
+      return { sku: product.sku, location, expectedVersion: location?.version };
+    });
+    const built = buildLocationRows(targets, values, batch);
     if (built.error || !built.rows) {
       setFeedback(built.error ?? 'Revisa los valores ingresados.');
       return;
@@ -298,6 +278,10 @@ export function LocationEditDialog({
     if (outcome.status === 'conflict') {
       setFeedback('');
       const latest = await onFetchLatest(products.map(p => p.sku));
+      if (!products.every(product => latest.has(product.sku))) {
+        setFeedback('No se pudo consultar la ubicación vigente. Tus valores se conservaron. Vuelve a intentar.');
+        return;
+      }
       const conflictSku = outcome.sku ?? products[0]?.sku;
       const serverLoc = conflictSku ? latest.get(conflictSku) : undefined;
       const detail = products.length === 1 && conflictSku
@@ -324,11 +308,7 @@ export function LocationEditDialog({
 
   function handleLoadServerValues() {
     if (!conflictInfo) return;
-    const nextVersions: Record<string, string | null> = {};
-    for (const p of products) {
-      nextVersions[p.sku] = conflictInfo.latest.get(p.sku)?.version ?? null;
-    }
-    setVersions(nextVersions);
+    setLatestLocations(conflictInfo.latest);
     if (!batch && products[0]) {
       const latest = conflictInfo.latest.get(products[0].sku);
       const synced: Location = {
@@ -346,12 +326,8 @@ export function LocationEditDialog({
 
   function handleConfirmOverwrite() {
     if (!conflictInfo) return;
-    const nextVersions: Record<string, string | null> = {};
-    for (const p of products) {
-      nextVersions[p.sku] = conflictInfo.latest.get(p.sku)?.version ?? null;
-    }
-    setVersions(nextVersions);
-    void attemptSave(nextVersions);
+    setLatestLocations(conflictInfo.latest);
+    void attemptSave(conflictInfo.latest);
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -391,7 +367,7 @@ export function LocationEditDialog({
         </Button>
       </div>
 
-      <form className="sup-dialog-body" onSubmit={handleSubmit}>
+      <form className="sup-dialog-body" onSubmit={handleSubmit} onClickCapture={onActivity} onChangeCapture={onActivity}>
         {conflictInfo && (
           <div className="sup-alert is-warning" role="alert">
             <strong>La ubicación cambió en el servidor</strong>
@@ -483,6 +459,8 @@ type PreviewRow = { sku: string; after?: Location | null; expectedVersion?: stri
 
 export function ExcelImportDialog({
   open,
+  suspended,
+  onActivity,
   saving,
   reauthCounter,
   onPreview,
@@ -490,6 +468,8 @@ export function ExcelImportDialog({
   onClose
 }: {
   open: boolean;
+  suspended: boolean;
+  onActivity: () => void;
   saving: boolean;
   reauthCounter: number;
   onPreview: (rows: LocationInput[], signal: AbortSignal) => Promise<{ response: Response; expired: boolean }>;
@@ -504,23 +484,28 @@ export function ExcelImportDialog({
   const [feedback, setFeedback] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const pendingAction = useRef<'save' | null>(null);
+  const pendingPreview = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      requestRef.current?.abort();
+      return;
+    }
+    setRows([]);
+    setFeedback('');
+    setErrors([]);
+    pendingAction.current = null;
+    pendingPreview.current = null;
+    if (fileRef.current) fileRef.current.value = '';
+    if (pasteRef.current) pasteRef.current.value = '';
+  }, [open]);
 
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
-    if (open && !el.open) {
-      setRows([]);
-      setFeedback('');
-      setErrors([]);
-      pendingAction.current = null;
-      if (fileRef.current) fileRef.current.value = '';
-      if (pasteRef.current) pasteRef.current.value = '';
-      el.showModal();
-    } else if (!open && el.open) {
-      requestRef.current?.abort();
-      el.close();
-    }
-  }, [open]);
+    if (open && !suspended && !el.open) el.showModal();
+    else if ((!open || suspended) && el.open) el.close();
+  }, [open, suspended]);
 
   useEffect(() => () => requestRef.current?.abort(), []);
 
@@ -530,6 +515,7 @@ export function ExcelImportDialog({
     requestRef.current = controller;
     setRows([]);
     setErrors([]);
+    pendingPreview.current = null;
     setFeedback('Validando filas…');
     try {
       const entries = await read();
@@ -538,6 +524,7 @@ export function ExcelImportDialog({
       const { response, expired } = await onPreview(parsed, controller.signal);
       if (controller.signal.aborted) return;
       if (expired) {
+        pendingPreview.current = () => { void prepare(read, requireHeader); };
         setFeedback('Inicia sesión para validar las filas cargadas.');
         return;
       }
@@ -585,9 +572,12 @@ export function ExcelImportDialog({
   }
 
   useEffect(() => {
-    if (reauthCounter > 0 && open && pendingAction.current === 'save') {
+    if (!reauthCounter || !open) return;
+    if (pendingAction.current === 'save') {
       pendingAction.current = null;
       void executeImport();
+    } else if (pendingPreview.current) {
+      pendingPreview.current();
     }
   }, [reauthCounter]);
 
@@ -609,7 +599,7 @@ export function ExcelImportDialog({
         </Button>
       </div>
 
-      <div className="sup-dialog-body">
+      <div className="sup-dialog-body" onClickCapture={onActivity} onChangeCapture={onActivity}>
         <p className="sup-dialog-intro">
           Usa la primera hoja de un archivo <code>.xlsx</code> con una fila por producto y estos encabezados:
         </p>
@@ -716,6 +706,7 @@ function HistoryLocationCells({ loc }: { loc?: Location | null }) {
 
 export function HistoryDialog({
   open,
+  onActivity,
   loading,
   error,
   validationError,
@@ -727,6 +718,7 @@ export function HistoryDialog({
   onClose
 }: {
   open: boolean;
+  onActivity: () => void;
   loading: boolean;
   error: boolean;
   validationError: string;
@@ -738,10 +730,12 @@ export function HistoryDialog({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [dialogEl, setDialogEl] = useState<HTMLDialogElement | null>(null);
 
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
+    setDialogEl(el);
     if (open && !el.open) el.showModal();
     else if (!open && el.open) el.close();
   }, [open]);
@@ -749,11 +743,7 @@ export function HistoryDialog({
   const hasActiveFilters = Boolean(filters.sku.trim() || filters.dateFrom || filters.dateTo);
 
   function setToday() {
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    const today = `${yyyy}-${mm}-${dd}`;
+    const today = toDateInputValue(new Date());
     onChangeFilters({ ...filters, dateFrom: today, dateTo: today, page: 1 });
   }
 
@@ -771,7 +761,7 @@ export function HistoryDialog({
           {closeIcon}
         </Button>
       </div>
-      <div className="sup-dialog-body">
+      <div className="sup-dialog-body" onClickCapture={onActivity} onChangeCapture={onActivity}>
         <div className="sup-history-filters" role="search" aria-label="Filtrar historial de cambios">
           <div className="sup-field sup-history-sku-field">
             <label htmlFor="historySkuFilter">Código de producto (prefijo)</label>
@@ -788,24 +778,26 @@ export function HistoryDialog({
           <div className="sup-history-date-row">
             <div className="sup-field">
               <label htmlFor="historyDateFrom">Desde</label>
-              <Input
+              <DatePicker
                 id="historyDateFrom"
-                className="sup-input"
-                type="date"
-                max={filters.dateTo || undefined}
+                label="Desde"
+                variant="field"
                 value={filters.dateFrom}
-                onChange={event => onChangeFilters({ ...filters, dateFrom: event.target.value, page: 1 })}
+                maxIso={filters.dateTo || undefined}
+                portalContainer={dialogEl}
+                onChange={next => onChangeFilters({ ...filters, dateFrom: next, page: 1 })}
               />
             </div>
             <div className="sup-field">
               <label htmlFor="historyDateTo">Hasta</label>
-              <Input
+              <DatePicker
                 id="historyDateTo"
-                className="sup-input"
-                type="date"
-                min={filters.dateFrom || undefined}
+                label="Hasta"
+                variant="field"
                 value={filters.dateTo}
-                onChange={event => onChangeFilters({ ...filters, dateTo: event.target.value, page: 1 })}
+                minIso={filters.dateFrom || undefined}
+                portalContainer={dialogEl}
+                onChange={next => onChangeFilters({ ...filters, dateTo: next, page: 1 })}
               />
             </div>
           </div>

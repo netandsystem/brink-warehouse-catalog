@@ -3,12 +3,14 @@ using Xunit;
 
 namespace Brink.WarehouseCatalog.Tests;
 
-public sealed class SaintCatalogIntegrationTests
+[Collection("SQL Server integration")]
+[Trait("Category", "Integration")]
+public sealed class SaintCatalogIntegrationTests(SqlServerFixture fixture)
 {
-    [SaintFixtureFact]
+    [Fact]
     public async Task ReadsDeposit01AndSearchesWithoutImages()
     {
-        var connectionString = Environment.GetEnvironmentVariable("WAREHOUSE_TEST_SAINT_CONNECTION")!;
+        var connectionString = fixture.SaintConnection;
         var images = new WarehouseImages(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         var catalog = new SaintCatalog(connectionString, images);
 
@@ -46,13 +48,23 @@ public sealed class SaintCatalogIntegrationTests
         var literalWildcard = await catalog.SearchAsync("%", 1, CancellationToken.None);
         Assert.Empty(literalWildcard.Products);
     }
-}
 
-public sealed class SaintFixtureFactAttribute : FactAttribute
-{
-    public SaintFixtureFactAttribute()
+    [Fact]
+    public async Task ReadsProductMovementsForAllowedOperationsAndFilters()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAREHOUSE_TEST_SAINT_CONNECTION")))
-            Skip = "Requiere el SQL Server de prueba configurado con WAREHOUSE_TEST_SAINT_CONNECTION.";
+        var connectionString = fixture.SaintConnection;
+        var images = new WarehouseImages(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var catalog = new SaintCatalog(connectionString, images);
+
+        var all = await catalog.GetMovementsAsync("A01", null, null, [], 1, CancellationToken.None);
+        Assert.Equal("A01", all.Sku);
+        Assert.NotNull(all.Product);
+        Assert.Equal(7, all.Movements.Count);
+        Assert.DoesNotContain(all.Movements, m => m.Operation == "NEC");
+
+        var byOp = await catalog.GetMovementsAsync("A01", new DateTime(2026, 11, 20), new DateTime(2026, 11, 22), ["FAC", "DEV"], 1, CancellationToken.None);
+        Assert.Collection(byOp.Movements,
+            dev => { Assert.Equal("DEV", dev.Operation); Assert.Equal(2m, dev.Quantity); Assert.Equal("183", dev.Seller); },
+            fac => { Assert.Equal("FAC", fac.Operation); Assert.Equal(-5m, fac.Quantity); Assert.Equal("10001 FERRETERIA UNO C.A.", fac.CustomerName); });
     }
 }

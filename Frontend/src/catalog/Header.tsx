@@ -89,7 +89,7 @@ export function Header({
                     <p className="supervisor-dropdown-status">
                       {session.persistent
                         ? 'Sesión guardada en este equipo (hasta 30 días)'
-                        : `Sesión temporal · cierra tras ${session.idleTimeoutMinutes ?? 15} min de inactividad`}
+                        : `Sesión temporal · cierra tras ${session.idleTimeoutMinutes ?? 30} min de inactividad`}
                     </p>
                   </div>
                   <DropdownMenu.Separator className="header-dropdown-sep" />

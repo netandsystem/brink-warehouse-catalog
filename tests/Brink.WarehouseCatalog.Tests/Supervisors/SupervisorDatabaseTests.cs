@@ -8,18 +8,18 @@ namespace Brink.WarehouseCatalog.Tests;
  * Objetivo: Comprobar que el bloqueo del singleton mantiene el cupo de
  * inscripción automática en veinte aun cuando llegan solicitudes a la vez.
  */
-public sealed class SupervisorDatabaseTests
+[Collection("SQL Server integration")]
+[Trait("Category", "Integration")]
+public sealed class SupervisorDatabaseTests(SqlServerFixture fixture)
 {
-    private static string? Connection => Environment.GetEnvironmentVariable("WAREHOUSE_TEST_LOCATIONS_CONNECTION");
 
-    [SupervisorDatabaseFact]
+    [Fact]
     public async Task ConcurrentAutoEnrollmentNeverExceedsTwenty()
     {
         // 1. Preparar: base de migración aislada con ajustes nuevos y ventana abierta.
-        var options = new DbContextOptionsBuilder<WarehouseDb>().UseSqlServer(Connection).Options;
+        var options = fixture.LocationOptions;
         await using (var setup = new WarehouseDb(options))
         {
-            await setup.Database.MigrateAsync();
             await setup.SupervisorAudits.ExecuteDeleteAsync();
             await setup.Supervisors.ExecuteDeleteAsync();
             var settings = await setup.SupervisorSettings.SingleAsync(x => x.Id == 1);
@@ -56,13 +56,12 @@ public sealed class SupervisorDatabaseTests
      * Objetivo: Confirmar que una fecha inicial vencida o el cierre manual
      * impiden nuevas altas aunque la contraseña se haya configurado otra vez.
      */
-    [SupervisorDatabaseFact]
+    [Fact]
     public async Task ExpiredOrClosedEnrollmentDoesNotReopenFromPasswordChange()
     {
         // 1. Preparar: dejar cupos libres en una transacción que se revierte al final.
-        var options = new DbContextOptionsBuilder<WarehouseDb>().UseSqlServer(Connection).Options;
+        var options = fixture.LocationOptions;
         await using var db = new WarehouseDb(options);
-        await db.Database.MigrateAsync();
         await using var transaction = await db.Database.BeginTransactionAsync();
         await db.Supervisors.ExecuteDeleteAsync();
         var settings = await SupervisorAccess.LockSettingsAsync(db);
@@ -83,14 +82,5 @@ public sealed class SupervisorDatabaseTests
         // 3. Verificar: ni el cambio de hash ni la activación posterior reabren la ventana.
         Assert.Null(expired);
         Assert.Null(closed);
-    }
-}
-
-public sealed class SupervisorDatabaseFactAttribute : FactAttribute
-{
-    public SupervisorDatabaseFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAREHOUSE_TEST_LOCATIONS_CONNECTION")))
-            Skip = "Requiere SQL Server aislado en WAREHOUSE_TEST_LOCATIONS_CONNECTION.";
     }
 }

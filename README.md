@@ -45,7 +45,7 @@ El job `warehouse-catalog-images` en `brink-workflows` lee el mapa SKU → archi
 
 La aplicación guarda una ubicación por SKU del depósito `01`, junto con el historial de cambios, en una base independiente de SQL Server. Saint aporta el catálogo en modo de solo lectura. El equipo de almacén puede consultar desde la LAN. Para editar, los supervisores entran con su cédula y la contraseña compartida. El panel requiere HTTPS por defecto.
 
-Durante el registro inicial, una cédula nueva se habilita al ingresar con la contraseña. La ventana termina cuando se registran 20 cédulas distintas, vence un mes calendario desde la activación o el operador la cierra manualmente. Una baja conserva la cédula y el historial, y el cupo utilizado. Después del cierre, las altas y bajas se manejan en el servidor. La sesión dura hasta 8 horas desde el ingreso y puede cerrarse manualmente. Cambiar la contraseña invalida las sesiones abiertas.
+Durante el registro inicial, una cédula nueva se habilita al ingresar con la contraseña. La ventana termina cuando se registran 20 cédulas distintas, vence un mes calendario desde la activación o el operador la cierra manualmente. Una baja conserva la cédula y el historial, y el cupo utilizado. Después del cierre, las altas y bajas se manejan en el servidor. La sesión normal dura hasta 8 horas desde el ingreso y vence tras 30 minutos sin actividad de supervisión. El catálogo avisa un minuto antes y conserva los borradores abiertos en la pestaña. La opción «Mantener mi sesión en este equipo» conserva la sesión hasta 30 días sin aplicar el límite por inactividad. Puedes cerrar la sesión manualmente en cualquier momento. Cambiar la contraseña invalida las sesiones abiertas.
 
 La auditoría registra la cédula declarada, la fecha y los valores anteriores y nuevos. Cualquier persona que conozca la contraseña compartida puede declarar una cédula habilitada. El plan para verificar identidades individuales está en [SEGURIDAD_MEDIANO_PLAZO.md](docs/SEGURIDAD_MEDIANO_PLAZO.md).
 
@@ -140,7 +140,6 @@ Docker compila el frontend y publica los archivos dentro de la misma imagen de A
 | --- | --- | --- | --- |
 | `BRINK_WAREHOUSE_IMAGES_DIR` | Sí (en `compose.images-test.yml`) | — | Ruta absoluta en el host de la carpeta temporal montada en `/warehouse-images`. |
 | `BRINK_WORKFLOWS_TEST_IMAGE` | No | `brink-workflows:codex-warehouse-smoke` | Imagen usada por el servicio `check` en `compose.images-test.yml`. |
-| `WAREHOUSE_TEST_SAINT_CONNECTION` | No | — | Cadena de conexión a una base SQL Server aislada preparada con `saint-fixture.sql`; si no se define, la prueba de integración se omite. |
 
 ### Contraseña para pruebas
 
@@ -157,7 +156,26 @@ Construye la imagen de `brink-workflows` con la etiqueta `brink-workflows:codex-
 
 ## Pruebas automatizadas
 
-Ejecuta `dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj`. Las pruebas de imágenes no requieren servicios externos. La prueba de integración de Saint se omite salvo que se configure `WAREHOUSE_TEST_SAINT_CONNECTION` apuntando a una base de datos aislada preparada con `tests/Brink.WarehouseCatalog.Tests/Fixtures/saint-fixture.sql`. El fixture crea tablas y datos de prueba y debe ejecutarse únicamente en una base vacía destinada a pruebas.
+Con Docker en modo de contenedores Linux, ejecuta:
+
+```powershell
+dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj
+```
+
+Testcontainers inicia un SQL Server 2022 temporal compartido por las pruebas de integración, carga los datos ficticios de Saint desde `Fixtures/saint-fixture.sql` y aplica las migraciones EF Core en una base de ubicaciones separada. Al terminar elimina el contenedor. Las pruebas usan las conexiones del contenedor y funcionan sin cadenas de conexión en `appsettings.Development.json`.
+
+Las pruebas de importación Excel usan Playwright y la aplicación compilada. Antes de ejecutarlas por primera vez, prepara el frontend y Chromium:
+
+```powershell
+pnpm --dir Frontend install --frozen-lockfile
+pnpm --dir Frontend build
+dotnet build tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj --configuration Release
+pwsh tests/Brink.WarehouseCatalog.Tests/bin/Release/net10.0/playwright.ps1 install chromium
+```
+
+Las pruebas inician la aplicación en un puerto local y utilizan únicamente las bases temporales de Testcontainers.
+
+Para ejecutar solo las pruebas sin Docker, agrega `--filter "Category!=Integration"`. Para ejecutar solo las pruebas con SQL Server, agrega `--filter "Category=Integration"`.
 
 ## Observabilidad
 

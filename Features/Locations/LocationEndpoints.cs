@@ -109,6 +109,7 @@ internal static class LocationEndpoints
         if (raw.Length == 10 && DateOnly.TryParseExact(raw, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out var dateOnly))
         {
+            if (isUpperBound && dateOnly == DateOnly.MaxValue) return false;
             var target = isUpperBound ? dateOnly.AddDays(1) : dateOnly;
             utcValue = target.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
             return true;
@@ -122,11 +123,7 @@ internal static class LocationEndpoints
         return false;
     }
 
-    internal static string EscapeLike(string value) => value
-        .Replace("~", "~~", StringComparison.Ordinal)
-        .Replace("%", "~%", StringComparison.Ordinal)
-        .Replace("_", "~_", StringComparison.Ordinal)
-        .Replace("[", "~[", StringComparison.Ordinal);
+    internal static string EscapeLike(string value) => SqlServerText.EscapeLike(value);
 
     private static async Task<IResult> PreviewAsync(LocationBatchRequest request, SaintCatalog catalog, WarehouseDb? db,
         IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)
@@ -174,9 +171,16 @@ internal static class LocationEndpoints
             if (row?.Sku is null || !canonical.Contains(row.Sku.Trim())) return Results.BadRequest(new { error = "SKU vacío o desconocido." });
             var sku = canonical.First(x => string.Equals(x, row.Sku.Trim(), StringComparison.OrdinalIgnoreCase));
             if (!seen.Add(sku)) return Results.BadRequest(new { error = "SKU duplicado." });
-            var values = row.UndoChangeId.HasValue ? LegacyValues(row) : MakeValues(row.Warehouse, row.Aisle, row.Bin, row.Level, out _);
-            _ = MakeValues(row.Warehouse, row.Aisle, row.Bin, row.Level, out var error);
-            if (error is not null && !row.UndoChangeId.HasValue) return Results.BadRequest(new { error });
+            LocationValues? values;
+            if (row.UndoChangeId.HasValue)
+            {
+                values = LegacyValues(row);
+            }
+            else
+            {
+                values = MakeValues(row.Warehouse, row.Aisle, row.Bin, row.Level, out var error);
+                if (error is not null) return Results.BadRequest(new { error });
+            }
             byte[]? version = null;
             if (row.ExpectedVersion is not null)
             {
@@ -190,9 +194,9 @@ internal static class LocationEndpoints
         if (string.IsNullOrWhiteSpace(actor)) return Results.Forbid();
         try
         {
-            // An undo that restores a deleted row must also verify its last audit entry.
-            var restoresDeleted = parsed.Any(x => x.Row.ExpectedDeletionId.HasValue || x.Row.UndoChangeId.HasValue);
-            await using var transaction = restoresDeleted
+            // Keep the latest audit entries stable throughout undo validation and saving.
+            var checksAudit = parsed.Any(x => x.Row.ExpectedDeletionId.HasValue || x.Row.UndoChangeId.HasValue);
+            await using var transaction = checksAudit
                 ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
                 : await db.Database.BeginTransactionAsync(cancellationToken);
             var undo = new List<(string Sku, LocationValues? Old, ProductLocation? Saved, LocationChange Audit)>();
@@ -200,14 +204,17 @@ internal static class LocationEndpoints
             var skus = seen.ToArray();
             var current = await db.Locations.Where(x => skus.Contains(x.Sku))
                 .ToDictionaryAsync(x => x.Sku, StringComparer.OrdinalIgnoreCase, cancellationToken);
-            var deletedSkus = parsed.Where(x => x.Row.ExpectedDeletionId.HasValue).Select(x => x.Row.Sku!).ToArray();
+            var auditedSkus = parsed.Where(x => x.Row.ExpectedDeletionId.HasValue || x.Row.UndoChangeId.HasValue)
+                .Select(x => x.Row.Sku!).ToArray();
             var latestChanges = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            if (deletedSkus.Length > 0)
-                latestChanges = await db.LocationChanges.Where(x => deletedSkus.Contains(x.Sku)).GroupBy(x => x.Sku)
+            if (auditedSkus.Length > 0)
+                latestChanges = await db.LocationChanges.Where(x => auditedSkus.Contains(x.Sku)).GroupBy(x => x.Sku)
                     .Select(group => new { Sku = group.Key, Id = group.Max(x => x.Id) })
                     .ToDictionaryAsync(x => x.Sku, x => x.Id, StringComparer.OrdinalIgnoreCase, cancellationToken);
             var undoIds = parsed.Where(x => x.Row.UndoChangeId.HasValue).Select(x => x.Row.UndoChangeId!.Value).ToArray();
-            var undoAudits = await db.LocationChanges.AsNoTracking().Where(x => undoIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
+            var undoAudits = undoIds.Length == 0
+                ? new Dictionary<long, LocationChange>()
+                : await db.LocationChanges.AsNoTracking().Where(x => undoIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
             foreach (var (input, after, version) in parsed)
             {
                 var sku = input.Sku!.Trim();
@@ -218,7 +225,7 @@ internal static class LocationEndpoints
                 {
                     if (!undoAudits.TryGetValue(undoId, out var prior) || prior.Sku != sku || prior.ChangedBy != actor ||
                         prior.BeforeWarehouse != after?.Warehouse || prior.BeforeAisle != after?.Aisle || prior.BeforeBin != after?.Bin || prior.BeforeLevel != after?.Level ||
-                        !await db.LocationChanges.Where(x => x.Sku == sku).AllAsync(x => x.Id <= undoId, cancellationToken))
+                        !latestChanges.TryGetValue(sku, out var latestUndoId) || latestUndoId != undoId)
                         return Results.Conflict(new { error = "No se pudo restaurar la ubicación anterior.", sku });
                 }
                 if (input.ExpectedDeletionId is long deletionId)
