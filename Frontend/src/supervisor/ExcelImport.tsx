@@ -6,7 +6,10 @@ import type { Save } from './editor';
 
 export function parseLocationRows(entries: string[][], requireHeader: boolean): LocationInput[] {
   const rows = entries.map((cells, index) => ({ cells: cells.map(cell => cell.trim()), number: index + 1 })).filter(row => row.cells.some(Boolean));
-  const header = rows[0]?.cells.join('|').toLowerCase().replace('almacén','almacen');
+  const headerCells = rows[0]?.cells;
+  const header = headerCells?.length === 5
+    ? headerCells.map(cell => cell.normalize('NFD').replace(/[\p{M}\s]/gu, '').toLowerCase()).join('|')
+    : undefined;
   if (header === 'sku|almacen|estante|casilla|nivel' || header === 'sku|almacen|pasillo|casilla|nivel') rows.shift();
   else if (requireHeader) throw new Error('Usa los encabezados SKU, Almacén, Estante, Casilla y Nivel en ese orden.');
   if (!rows.length || rows.length > 500) throw new Error('Incluye entre 1 y 500 filas con SKU.');
