@@ -113,6 +113,65 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task ImportsReorderedAndOmittedColumnsAndRejectsAmbiguousHeaders()
+    {
+        var page = await LoginAndOpenImport();
+        var upload = page.Locator("#supExcelFile");
+        var overrides = new Dictionary<string, string>
+        {
+            ["A1"] = " Nivel ", ["B1"] = " sKu ", ["C1"] = "", ["D1"] = " ALMACÉN ", ["E1"] = "",
+            ["A2"] = " 4 ", ["B2"] = " A01 ", ["C2"] = "", ["D2"] = " 5 ", ["E2"] = "",
+            ["A3"] = " 2 ", ["B3"] = " B02 ", ["C3"] = "", ["D3"] = "", ["E3"] = ""
+        };
+        await upload.SetInputFilesAsync(new FilePayload
+        {
+            Name = "orden-distinto.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Buffer = Workbook("A01", "B02", overrides: overrides)
+        });
+        await Expect(page.GetByText("2 ubicaciones se actualizarán.")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("2 ubicaciones guardadas.")).ToBeVisibleAsync();
+        await using var db = new WarehouseDb(fixture.LocationOptions);
+        var saved = await db.Locations.AsNoTracking().OrderBy(x => x.Sku).ToArrayAsync();
+        Assert.Collection(saved,
+            first => Assert.Equal(("A01", "5", null, null, "4"), (first.Sku, first.Warehouse, first.Aisle, first.Bin, first.Level)),
+            second => Assert.Equal(("B02", null, null, null, "2"), (second.Sku, second.Warehouse, second.Aisle, second.Bin, second.Level)));
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
+        overrides["D1"] = "SKU";
+        await upload.SetInputFilesAsync(new FilePayload
+        {
+            Name = "duplicado.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Buffer = Workbook("A01", "B02", overrides: overrides)
+        });
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("está repetido");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true })).ToBeDisabledAsync();
+
+        overrides["A1"] = "";
+        overrides["D1"] = "";
+        await upload.SetInputFilesAsync(new FilePayload
+        {
+            Name = "solo-sku.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Buffer = Workbook("A01", "B02", overrides: overrides)
+        });
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("SKU y al menos una columna de ubicación");
+    }
+
+    [Fact]
+    public async Task ExplainsEmptyAndOversizedImportsSeparately()
+    {
+        var page = await LoginAndOpenImport();
+        await page.GetByText("O pegar filas desde Excel").ClickAsync();
+        var paste = page.Locator("#supExcelPaste");
+        await paste.FillAsync("SKU\tAlmacén");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("No se encontraron productos");
+        var oversized = "SKU\tAlmacén\n" + string.Join("\n", Enumerable.Range(1, 501).Select(i => $"SKU{i}\t1"));
+        await paste.FillAsync(oversized);
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("contiene 501 filas de datos");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("máximo es 500");
+    }
+
+    [Fact]
     public async Task CompletesPartialLocationsAcrossImportsAndUndoRestoresThePartialState()
     {
         var page = await LoginAndOpenImport();
@@ -190,6 +249,42 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await using var db = new WarehouseDb(fixture.LocationOptions);
         Assert.Empty(await db.Locations.AsNoTracking().ToArrayAsync());
         Assert.Empty(await db.LocationChanges.AsNoTracking().ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData(390, ColorScheme.Light)]
+    [InlineData(390, ColorScheme.Dark)]
+    [InlineData(1280, ColorScheme.Light)]
+    [InlineData(1280, ColorScheme.Dark)]
+    public async Task BatchValidationHighlightsMissingFieldsAndExcelErrorsUseErrorStyle(int width, ColorScheme colorScheme)
+    {
+        var page = await Login(new ViewportSize { Width = width, Height = 844 }, colorScheme);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Edición masiva" }).ClickAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Seleccionar visibles" }).CheckAsync();
+        await page.GetByRole(AriaRole.Region, new() { Name = "Selección masiva" })
+            .GetByRole(AriaRole.Button, new() { Name = "Asignar ubicación" }).ClickAsync();
+
+        var dialog = page.GetByRole(AriaRole.Dialog, new() { NameRegex = new("^Asignar ubicación") });
+        await dialog.GetByRole(AriaRole.Combobox, new() { Name = "Almacén" }).ClickAsync();
+        await page.GetByRole(AriaRole.Option, new() { Name = "1", Exact = true }).ClickAsync();
+        await dialog.GetByRole(AriaRole.Button, new() { NameRegex = new("^Guardar en") }).ClickAsync();
+        await Expect(dialog.GetByRole(AriaRole.Alert)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("sup-form-error"));
+        await Expect(dialog.GetByRole(AriaRole.Combobox, new() { Name = "Almacén" })).Not.ToHaveAttributeAsync("aria-invalid", "true");
+        foreach (var label in new[] { "Estante", "Casilla", "Nivel" })
+            await Expect(dialog.GetByRole(AriaRole.Combobox, new() { Name = label })).ToHaveAttributeAsync("aria-invalid", "true");
+
+        await dialog.GetByRole(AriaRole.Combobox, new() { Name = "Estante" }).ClickAsync();
+        await page.GetByRole(AriaRole.Option, new() { Name = "A", Exact = true }).ClickAsync();
+        await Expect(dialog.GetByRole(AriaRole.Combobox, new() { Name = "Estante" })).Not.ToHaveAttributeAsync("aria-invalid", "true");
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Cancelar selección" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Descartar selección" }).ClickAsync();
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
+        await page.GetByText("O pegar filas desde Excel").ClickAsync();
+        await page.Locator("#supExcelPaste").FillAsync("A01");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("completa al menos un campo de ubicación");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("sup-form-error"));
     }
 
     [Theory]

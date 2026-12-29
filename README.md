@@ -47,6 +47,8 @@ La aplicación guarda una ubicación por SKU del depósito `01`, junto con el hi
 
 Durante el registro inicial, una cédula nueva se habilita al ingresar con la contraseña. La ventana termina cuando se registran 20 cédulas distintas, vence un mes calendario desde la activación o el operador la cierra manualmente. Una baja conserva la cédula y el historial, y el cupo utilizado. Después del cierre, las altas y bajas se manejan en el servidor. La sesión normal dura hasta 8 horas desde el ingreso y vence tras 30 minutos sin actividad de supervisión. El catálogo avisa un minuto antes y conserva los borradores abiertos en la pestaña. La opción «Mantener mi sesión en este equipo» conserva la sesión hasta 30 días sin aplicar el límite por inactividad. Puedes cerrar la sesión manualmente en cualquier momento. Cambiar la contraseña invalida las sesiones abiertas.
 
+Consulta el [modelo de la base de datos](docs/BASE_DE_DATOS.md) para ver las tablas, sus campos y el diagrama ER.
+
 La auditoría registra la cédula declarada, la fecha y los valores anteriores y nuevos. Cualquier persona que conozca la contraseña compartida puede declarar una cédula habilitada. El plan para verificar identidades individuales está en [SEGURIDAD_MEDIANO_PLAZO.md](docs/SEGURIDAD_MEDIANO_PLAZO.md).
 
 ### Preparar SQL Server
@@ -96,7 +98,7 @@ docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors close-enro
 En **Editar ubicaciones**, busque por SKU o descripción. Toque un producto, edite almacén, estante, casilla y nivel y pulse **Guardar**. Complete los cuatro campos para guardar una ubicación. Para quitarla, pulse **Quitar ubicación** y guarde.
 
 - **Edición masiva** permite seleccionar productos en varias páginas y asignarles valores comunes. Los campos vacíos conservan su valor para cada producto.
-- **Importar Excel** acepta un archivo `.xlsx` de hasta 3 MB o filas pegadas desde Excel. Descargue la plantilla y use la primera hoja con los encabezados **SKU, Almacén, Estante, Casilla, Nivel**. Use almacén 1, 2, 3 o 5, estante A, B o C y casilla y nivel 1 a 50. Complete al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual. Cada lote admite hasta 500 SKU distintos. Corrija los errores indicados antes de pulsar **Importar**.
+- **Importar Excel** acepta un archivo `.xlsx` de hasta 3 MB o filas pegadas desde Excel. Descargue la plantilla y use la primera hoja con el encabezado **SKU** y al menos uno de **Almacén, Estante, Casilla, Nivel**, en cualquier orden. Use almacén 1, 2, 3 o 5, estante A, B o C y casilla y nivel 1 a 50. Complete al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual. Cada lote admite hasta 500 SKU distintos. Corrija los errores indicados antes de pulsar **Importar**.
 - **Deshacer** revierte el último guardado de la página mientras siga abierta. El guardado y su reversión quedan en el historial. Si otro supervisor modificó alguna de esas ubicaciones después del guardado, se rechaza la reversión completa.
 
 

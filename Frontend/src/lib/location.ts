@@ -17,7 +17,7 @@ type LocationTarget = { sku: string; location?: Location | null; expectedVersion
 
 export function buildLocationRows(
   products: LocationTarget[], values: Location, batch: boolean
-): { rows: LocationInput[]; error?: never } | { rows?: never; error: string } {
+): { rows: LocationInput[]; error?: never } | { rows?: never; error: string; invalidFields?: LocationKey[] } {
   const rows: LocationInput[] = [];
   for (const product of products) {
     const row: LocationInput = { sku: product.sku, expectedVersion: product.expectedVersion ?? null };
@@ -25,13 +25,16 @@ export function buildLocationRows(
       const selected = values[key]?.trim() || (batch ? product.location?.[key] : '') || '';
       const value = key === 'aisle' ? selected.toUpperCase() : selected;
       if (value && !locationOptions[key].includes(value)) {
-        return { error: `Selecciona una opción válida para ${label.toLowerCase()} del SKU ${product.sku}.` };
+        return { error: `Selecciona una opción válida para ${label.toLowerCase()} del SKU ${product.sku}.`, invalidFields: [key] };
       }
       row[key] = value;
     }
     const filled = fields.filter(([key]) => row[key]).length;
     if (filled !== 4 && (batch || filled !== 0)) {
-      return { error: `Completa almacén, estante, casilla y nivel del SKU ${product.sku}.` };
+      const invalidFields = fields.filter(([key]) => products.some(target =>
+        !(values[key]?.trim() || (batch ? target.location?.[key]?.trim() : ''))
+      )).map(([key]) => key);
+      return { error: `Completa almacén, estante, casilla y nivel del SKU ${product.sku}.`, invalidFields };
     }
     if (filled === 0 && !hasLocation(product.location)) {
       return { error: 'El producto ya está sin ubicación.' };
