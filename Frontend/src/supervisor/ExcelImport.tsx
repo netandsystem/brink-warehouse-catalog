@@ -74,7 +74,7 @@ export function ExcelImport({preview, save, saving}: {
     <p>Usa la primera hoja de un archivo .xlsx con una fila por producto y estos encabezados.</p>
     <table className="excel-example"><thead><tr><th>SKU</th>{fields.map(([key,label]) => <th key={key}>{label}</th>)}</tr></thead>
       <tbody><tr><td>10021</td><td>1</td><td>A</td><td>4</td><td>2</td></tr><tr><td>10032</td><td>2</td><td>B</td><td>12</td><td>1</td></tr></tbody></table>
-    <p>Almacén: 1 a 3; estante: A, B o C; casilla y nivel: 1 a 50. Admite hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.</p>
+    <p>Almacén: 1, 2, 3 o 5; estante: A, B o C; casilla y nivel: 1 a 50. Admite hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.</p>
     <a className="template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>Descargar plantilla Excel</a>
     <label>Archivo de Excel<input id="excelFile" ref={file} type="file" accept=".xlsx" disabled={saving} onChange={event => {
       if (paste.current) paste.current.value = '';

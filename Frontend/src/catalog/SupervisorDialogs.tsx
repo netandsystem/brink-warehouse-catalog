@@ -616,7 +616,7 @@ export function ExcelImportDialog({
           </tbody>
         </table>
         <p className="sup-dialog-hint">
-          Almacén: 1 a 3; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.
+          Almacén: 1, 2, 3 o 5; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.
         </p>
         <a className="sup-template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>
           Descargar plantilla Excel
