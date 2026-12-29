@@ -84,8 +84,20 @@ function formatSignedQuantity(value: number) {
   return formatted;
 }
 
-function isDesktopViewport() {
-  return typeof window !== 'undefined' && window.matchMedia('(min-width: 960px)').matches;
+function useIsDesktop() {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 960px)').matches : true
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 960px)');
+    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  return isDesktop;
 }
 
 export function MovementsScreen({
@@ -97,10 +109,13 @@ export function MovementsScreen({
   initialProduct?: Product;
   onBack: () => void;
 }) {
+  const isDesktop = useIsDesktop();
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [selectedOps, setSelectedOps] = useState<OperationCode[]>([]);
-  const [filtersOpen, setFiltersOpen] = useState<boolean>(isDesktopViewport);
+  const [desktopFiltersOpen, setDesktopFiltersOpen] = useState(true);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [mobileSheetEl, setMobileSheetEl] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
 
@@ -125,6 +140,20 @@ export function MovementsScreen({
     if (zoomOpen && !el.open) el.showModal();
     else if (!zoomOpen && el.open) el.close();
   }, [zoomOpen]);
+
+  useEffect(() => {
+    if (!mobileSheetOpen || isDesktop) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileSheetOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileSheetOpen, isDesktop]);
 
   useEffect(() => {
     if (invalidRange) {
@@ -238,6 +267,155 @@ export function MovementsScreen({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function renderFilterGroups(portalContainer?: HTMLElement | null) {
+    return (
+      <>
+        {/* Group 1: Compact unified date capsule + segmented presets */}
+        <div className="movements-rail-group">
+          <div className="movements-rail-head">
+            <span className="movements-rail-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <path d="M16 2v4M8 2v4M3 10h18" />
+              </svg>
+              <span>Rango de fechas</span>
+            </span>
+            {hasDateFilter && (
+              <button type="button" className="movements-rail-clear" onClick={clearDates}>
+                Quitar
+              </button>
+            )}
+          </div>
+
+          <div className="movements-date-capsule">
+            <DatePicker
+              id="movDateFrom"
+              label="Desde"
+              variant="capsule-row"
+              value={dateFrom}
+              maxIso={dateTo || undefined}
+              portalContainer={portalContainer}
+              onChange={next => { setDateFrom(next); setPage(1); }}
+            />
+            <DatePicker
+              id="movDateTo"
+              label="Hasta"
+              variant="capsule-row"
+              value={dateTo}
+              minIso={dateFrom || undefined}
+              portalContainer={portalContainer}
+              onChange={next => { setDateTo(next); setPage(1); }}
+            />
+          </div>
+
+          <div className="movements-preset-seg" role="group" aria-label="Rangos rápidos de fecha">
+            {datePresets.map(preset => {
+              const range = getPresetRange(preset.days);
+              const active = dateFrom === range.from && dateTo === range.to;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className={cn('movements-preset-seg-btn', active && 'is-active')}
+                  aria-pressed={active}
+                  onClick={() => applyRangeDays(preset.days)}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Group 2: Open borderless operations checklist */}
+        <div className="movements-rail-group">
+          <div className="movements-rail-head">
+            <span className="movements-rail-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 6h18M7 12h10M10 18h4" />
+              </svg>
+              <span>Operaciones</span>
+            </span>
+            {hasOpsFilter ? (
+              <button
+                type="button"
+                className="movements-rail-clear"
+                onClick={() => { setSelectedOps([]); setPage(1); }}
+              >
+                Limpiar ({selectedOps.length})
+              </button>
+            ) : (
+              <span className="movements-rail-meta">Todas</span>
+            )}
+          </div>
+
+          <div className="movements-rail-ops" role="group" aria-label="Operaciones disponibles">
+            {movementOperations.map(op => {
+              const selected = selectedOps.includes(op.code);
+              return (
+                <button
+                  key={op.code}
+                  type="button"
+                  className={cn('movements-rail-op-row', selected && 'is-selected')}
+                  aria-pressed={selected}
+                  onClick={() => toggleOperation(op.code)}
+                >
+                  <span className={cn('movements-op-check', selected && 'is-checked')} aria-hidden="true">
+                    {selected && (
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20 6 9 17l-5-5" />
+                      </svg>
+                    )}
+                  </span>
+                  <span className={cn('mov-op-badge', `is-${op.tone}`)}>{op.code}</span>
+                  <span className="movements-rail-op-label">{op.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  function renderActiveChips() {
+    if (!hasFilters) return null;
+    return (
+      <div className="movements-collapsed-chips" aria-label="Filtros aplicados">
+        {selectedOps.map(code => {
+          const meta = operationMeta[code];
+          return (
+            <button
+              key={code}
+              type="button"
+              className="movements-active-chip"
+              onClick={() => toggleOperation(code)}
+              aria-label={`Quitar filtro ${meta?.label ?? code}`}
+            >
+              <span className="movements-active-chip-code">{code}</span>
+              <span className="movements-active-chip-label">{meta?.label ?? code}</span>
+              <span className="movements-active-chip-x" aria-hidden="true">×</span>
+            </button>
+          );
+        })}
+        {hasDateFilter && (
+          <button
+            type="button"
+            className="movements-active-chip"
+            onClick={clearDates}
+            aria-label="Quitar filtro de fecha"
+          >
+            <span className="movements-active-chip-label">{dateRangeLabel}</span>
+            <span className="movements-active-chip-x" aria-hidden="true">×</span>
+          </button>
+        )}
+        <button type="button" className="movements-clear-all" onClick={clearFilters}>
+          Limpiar todo
+        </button>
+      </div>
+    );
+  }
+
   return (
     <main className="catalog-content movements-main">
       <div className="catalog-inner movements-inner">
@@ -325,143 +503,44 @@ export function MovementsScreen({
           </div>
         </section>
 
-        {/* B1-BC Layout: Open Left Filter Rail (no vertical divider) + Elevated Paper Ledger */}
-        <div className={cn('movements-workspace', !filtersOpen && 'is-collapsed')}>
-          <div className="movements-rail-shell" aria-hidden={!filtersOpen}>
-            <aside
-              id="movementsFilterRail"
-              className="movements-rail"
-              aria-label="Filtros de movimientos"
-              inert={!filtersOpen || undefined}
-            >
-              <button
-                type="button"
-                className="movements-rail-toggle is-open"
-                aria-expanded={filtersOpen}
-                aria-controls="movementsFilterRail"
-                onClick={() => setFiltersOpen(false)}
+        {/* B1-BC Layout: Desktop open left rail + Elevated Paper Ledger; Mobile uses bottom sheet + floating button */}
+        <div className={cn('movements-workspace', (!isDesktop || !desktopFiltersOpen) && 'is-collapsed')}>
+          {isDesktop && (
+            <div className="movements-rail-shell" aria-hidden={!desktopFiltersOpen}>
+              <aside
+                id="movementsFilterRail"
+                className="movements-rail"
+                aria-label="Filtros de movimientos"
+                inert={!desktopFiltersOpen || undefined}
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <path d="M9 4v16M15 10l-2 2 2 2" />
-                </svg>
-                <span>Ocultar filtros</span>
-              </button>
+                <button
+                  type="button"
+                  className="movements-rail-toggle is-open"
+                  aria-expanded={desktopFiltersOpen}
+                  aria-controls="movementsFilterRail"
+                  onClick={() => setDesktopFiltersOpen(false)}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <path d="M9 4v16M15 10l-2 2 2 2" />
+                  </svg>
+                  <span>Ocultar filtros</span>
+                </button>
 
-              {/* Group 1: Compact unified date capsule + segmented presets */}
-              <div className="movements-rail-group">
-                <div className="movements-rail-head">
-                  <span className="movements-rail-title">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <rect x="3" y="4" width="18" height="18" rx="2" />
-                      <path d="M16 2v4M8 2v4M3 10h18" />
-                    </svg>
-                    <span>Rango de fechas</span>
-                  </span>
-                  {hasDateFilter && (
-                    <button type="button" className="movements-rail-clear" onClick={clearDates}>
-                      Quitar
-                    </button>
-                  )}
-                </div>
-
-                <div className="movements-date-capsule">
-                  <DatePicker
-                    id="movDateFrom"
-                    label="Desde"
-                    variant="capsule-row"
-                    value={dateFrom}
-                    maxIso={dateTo || undefined}
-                    onChange={next => { setDateFrom(next); setPage(1); }}
-                  />
-                  <DatePicker
-                    id="movDateTo"
-                    label="Hasta"
-                    variant="capsule-row"
-                    value={dateTo}
-                    minIso={dateFrom || undefined}
-                    onChange={next => { setDateTo(next); setPage(1); }}
-                  />
-                </div>
-
-                <div className="movements-preset-seg" role="group" aria-label="Rangos rápidos de fecha">
-                  {datePresets.map(preset => {
-                    const range = getPresetRange(preset.days);
-                    const active = dateFrom === range.from && dateTo === range.to;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        className={cn('movements-preset-seg-btn', active && 'is-active')}
-                        aria-pressed={active}
-                        onClick={() => applyRangeDays(preset.days)}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Group 2: Open borderless operations checklist */}
-              <div className="movements-rail-group">
-                <div className="movements-rail-head">
-                  <span className="movements-rail-title">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M3 6h18M7 12h10M10 18h4" />
-                    </svg>
-                    <span>Operaciones</span>
-                  </span>
-                  {hasOpsFilter ? (
-                    <button
-                      type="button"
-                      className="movements-rail-clear"
-                      onClick={() => { setSelectedOps([]); setPage(1); }}
-                    >
-                      Limpiar ({selectedOps.length})
-                    </button>
-                  ) : (
-                    <span className="movements-rail-meta">Todas</span>
-                  )}
-                </div>
-
-                <div className="movements-rail-ops" role="group" aria-label="Operaciones disponibles">
-                  {movementOperations.map(op => {
-                    const selected = selectedOps.includes(op.code);
-                    return (
-                      <button
-                        key={op.code}
-                        type="button"
-                        className={cn('movements-rail-op-row', selected && 'is-selected')}
-                        aria-pressed={selected}
-                        onClick={() => toggleOperation(op.code)}
-                      >
-                        <span className={cn('movements-op-check', selected && 'is-checked')} aria-hidden="true">
-                          {selected && (
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M20 6 9 17l-5-5" />
-                            </svg>
-                          )}
-                        </span>
-                        <span className={cn('mov-op-badge', `is-${op.tone}`)}>{op.code}</span>
-                        <span className="movements-rail-op-label">{op.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </aside>
-          </div>
+                {renderFilterGroups()}
+              </aside>
+            </div>
+          )}
 
           <div className="movements-main-col">
-            {!filtersOpen && (
+            {isDesktop && !desktopFiltersOpen && (
               <div className="movements-collapsed-toolbar">
                 <button
                   type="button"
                   className={cn('movements-rail-toggle', hasFilters && 'is-filtered')}
                   aria-expanded={false}
                   aria-controls="movementsFilterRail"
-                  onClick={() => setFiltersOpen(true)}
+                  onClick={() => setDesktopFiltersOpen(true)}
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M3 6h18M7 12h10M10 18h4" />
@@ -472,40 +551,13 @@ export function MovementsScreen({
                   )}
                 </button>
 
-                {hasFilters && (
-                  <div className="movements-collapsed-chips" aria-label="Filtros aplicados">
-                    {selectedOps.map(code => {
-                      const meta = operationMeta[code];
-                      return (
-                        <button
-                          key={code}
-                          type="button"
-                          className="movements-active-chip"
-                          onClick={() => toggleOperation(code)}
-                          aria-label={`Quitar filtro ${meta?.label ?? code}`}
-                        >
-                          <span className="movements-active-chip-code">{code}</span>
-                          <span className="movements-active-chip-label">{meta?.label ?? code}</span>
-                          <span className="movements-active-chip-x" aria-hidden="true">×</span>
-                        </button>
-                      );
-                    })}
-                    {hasDateFilter && (
-                      <button
-                        type="button"
-                        className="movements-active-chip"
-                        onClick={clearDates}
-                        aria-label="Quitar filtro de fecha"
-                      >
-                        <span className="movements-active-chip-label">{dateRangeLabel}</span>
-                        <span className="movements-active-chip-x" aria-hidden="true">×</span>
-                      </button>
-                    )}
-                    <button type="button" className="movements-clear-all" onClick={clearFilters}>
-                      Limpiar todo
-                    </button>
-                  </div>
-                )}
+                {renderActiveChips()}
+              </div>
+            )}
+
+            {!isDesktop && hasFilters && (
+              <div className="movements-mobile-active-strip">
+                {renderActiveChips()}
               </div>
             )}
 
@@ -658,6 +710,83 @@ export function MovementsScreen({
           </div>
         </div>
       </div>
+
+      {/* Mobile Floating Filter Pill + Bottom Sheet */}
+      {!isDesktop && (
+        <>
+          <button
+            type="button"
+            className={cn('movements-mobile-fab', hasFilters && 'is-filtered')}
+            aria-expanded={mobileSheetOpen}
+            aria-controls="movementsMobileSheet"
+            onClick={() => setMobileSheetOpen(true)}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 6h18M7 12h10M10 18h4" />
+            </svg>
+            <span>Filtros</span>
+            {activeFilterGroups > 0 && (
+              <span className="movements-mobile-fab-count">{activeFilterGroups}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            className={cn('movements-sheet-backdrop', mobileSheetOpen && 'is-open')}
+            aria-label="Cerrar filtros"
+            aria-hidden={!mobileSheetOpen}
+            onClick={() => setMobileSheetOpen(false)}
+          />
+
+          <div
+            id="movementsMobileSheet"
+            ref={setMobileSheetEl}
+            className={cn('movements-mobile-sheet', mobileSheetOpen && 'is-open')}
+            role="dialog"
+            aria-modal={mobileSheetOpen}
+            aria-label="Filtros de movimientos"
+            aria-hidden={!mobileSheetOpen}
+            inert={!mobileSheetOpen || undefined}
+          >
+            <div className="movements-sheet-handle" aria-hidden="true" />
+            <div className="movements-sheet-head">
+              <span className="movements-sheet-title">Filtros</span>
+              <div className="movements-sheet-head-actions">
+                {hasFilters && (
+                  <button type="button" className="movements-rail-clear" onClick={clearFilters}>
+                    Limpiar todo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="movements-sheet-close"
+                  aria-label="Cerrar filtros"
+                  onClick={() => setMobileSheetOpen(false)}
+                >
+                  {closeIcon}
+                </button>
+              </div>
+            </div>
+
+            <div className="movements-sheet-body">
+              {renderFilterGroups(mobileSheetEl)}
+            </div>
+
+            <div className="movements-sheet-foot">
+              <Button
+                type="button"
+                className="movements-sheet-apply"
+                onClick={() => setMobileSheetOpen(false)}
+              >
+                {loading
+                  ? 'Actualizando…'
+                  : `Ver ${rows.length} ${rows.length === 1 ? 'movimiento' : 'movimientos'}`}
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
 
       <dialog
         className="fullscreen-image"
