@@ -87,7 +87,7 @@ export function LocationEditor({products, batch = false, saving, save, cancel}: 
     setFeedback(await save(rows) ?? '');
   }
   return <form className="location-editor" onSubmit={submit} onKeyDown={event => {if (event.key === 'Escape' && !batch && !saving) cancel();}}>
-    {batch ? <p>Deja en blanco los campos que quieras conservar. Si un producto no tiene ubicación, completa los cuatro campos.</p> : <ProductTitle row={products[0]} />}
+    {batch ? <p>Deja en blanco los campos que quieras conservar. Completa los campos que falten en cada producto.</p> : <ProductTitle row={products[0]} />}
     <div className="location-fields">{fields.map(([name,label], index) => <LocationField key={name} name={name} label={label}
       disabled={saving} autoFocus={index === 0} value={values[name] ?? ''} onChange={value => setValues(current => ({...current,[name]:value}))} />)}</div>
     <p className="form-feedback" role="status">{feedback}</p>

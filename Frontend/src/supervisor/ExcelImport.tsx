@@ -6,17 +6,20 @@ import type { Save } from './editor';
 
 export function parseLocationRows(entries: string[][], requireHeader: boolean): LocationInput[] {
   const rows = entries.map((cells, index) => ({ cells: cells.map(cell => cell.trim()), number: index + 1 })).filter(row => row.cells.some(Boolean));
-  const header = rows[0]?.cells.join('|').toLowerCase().replace('almacén','almacen');
+  const headerCells = rows[0]?.cells;
+  const header = headerCells?.length === 5
+    ? headerCells.map(cell => cell.normalize('NFD').replace(/[\p{M}\s]/gu, '').toLowerCase()).join('|')
+    : undefined;
   if (header === 'sku|almacen|estante|casilla|nivel' || header === 'sku|almacen|pasillo|casilla|nivel') rows.shift();
   else if (requireHeader) throw new Error('Usa los encabezados SKU, Almacén, Estante, Casilla y Nivel en ese orden.');
   if (!rows.length || rows.length > 500) throw new Error('Incluye entre 1 y 500 filas con SKU.');
   const seen = new Set<string>();
   return rows.map(({ cells, number }) => {
-    const [sku, warehouse, rawAisle, bin, level] = cells;
-    const values = {warehouse, aisle: rawAisle?.toUpperCase(), bin, level};
+    const [sku, warehouse = '', rawAisle = '', bin = '', level = ''] = cells;
+    const values = {warehouse, aisle: rawAisle.toUpperCase(), bin, level};
     const filled = Object.values(values).filter(Boolean).length;
-    if (!sku || sku.length > 80 || cells.length !== 5 || (filled !== 0 && filled !== 4))
-      throw new Error(`Fila ${number}: indica un SKU y completa los cuatro campos de ubicación o déjalos todos vacíos.`);
+    if (!sku || sku.length > 80 || cells.length > 5 || filled === 0)
+      throw new Error(`Fila ${number}: indica un SKU y completa al menos un campo de ubicación.`);
     for (const [key,label] of fields) {
       if (values[key] && !locationOptions[key].includes(values[key]))
         throw new Error(`Fila ${number}: ${label.toLowerCase()} no está entre las opciones permitidas.`);
@@ -71,7 +74,7 @@ export function ExcelImport({preview, save, saving}: {
     <p>Usa la primera hoja de un archivo .xlsx con una fila por producto y estos encabezados.</p>
     <table className="excel-example"><thead><tr><th>SKU</th>{fields.map(([key,label]) => <th key={key}>{label}</th>)}</tr></thead>
       <tbody><tr><td>10021</td><td>1</td><td>A</td><td>4</td><td>2</td></tr><tr><td>10032</td><td>2</td><td>B</td><td>12</td><td>1</td></tr></tbody></table>
-    <p>Almacén: 1 a 3; estante: A, B o C; casilla y nivel: 1 a 50. Admite hasta 500 SKU sin repetir. Para quitar una ubicación, deja en blanco almacén, estante, casilla y nivel.</p>
+    <p>Almacén: 1 a 3; estante: A, B o C; casilla y nivel: 1 a 50. Admite hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.</p>
     <a className="template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>Descargar plantilla Excel</a>
     <label>Archivo de Excel<input id="excelFile" ref={file} type="file" accept=".xlsx" disabled={saving} onChange={event => {
       if (paste.current) paste.current.value = '';

@@ -284,14 +284,14 @@ function Catalog() {
     }
   }
 
-  async function applyLocations(rows: LocationInput[], reversing = false): Promise<SaveOutcome> {
+  async function applyLocations(rows: LocationInput[], reversing = false, fromExcel = false): Promise<SaveOutcome> {
     if (saveLock.current) return { status: 'error', error: 'Ya hay una operación en curso.' };
     saveLock.current = true;
     setSaving(true);
     try {
       const { response, expired } = await supervisor.request('/locations/apply', {
         method: 'POST',
-        body: JSON.stringify({ rows })
+        body: JSON.stringify({ rows, fromExcel })
       });
       if (expired) {
         handleSessionExpiredDuringOperation(!reversing);
@@ -380,7 +380,7 @@ function Catalog() {
   async function previewExcel(rows: LocationInput[], signal: AbortSignal) {
     const result = await supervisor.request('/locations/preview', {
       method: 'POST',
-      body: JSON.stringify({ rows }),
+      body: JSON.stringify({ rows, fromExcel: true }),
       signal
     });
     if (result.expired) {
@@ -832,63 +832,65 @@ function Catalog() {
         {zoomed && <img src={zoomed.imageUrl} alt={zoomed.description} onClick={() => image.current?.close()} />}
       </dialog>
 
-      {/* Batch selection floating bar */}
-      {!movementsSku && supervisor.session && batchMode && (
-        <div className="sup-floating-bar" role="region" aria-label="Selección masiva" onClickCapture={supervisor.recordActivity}>
-          <strong aria-live="polite">
-            {selection.size === 1 ? '1 producto seleccionado' : `${selection.size} productos seleccionados`}
-          </strong>
-          <div className="sup-floating-bar-actions">
-            <Button
-              type="button"
-              className="sup-bar-cancel"
-              disabled={saving}
-              onClick={requestCancelBatch}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              className="sup-btn-primary"
-              disabled={!selection.size || saving}
-              onClick={() => {
-                setEditIsBatch(true);
-                setEditTargets([...selection.values()]);
-              }}
-            >
-              Asignar ubicación
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Save notice + Undo toast */}
-      {notice && (
-        <div className={'sup-toast' + (supervisor.session && batchMode ? ' is-above-bar' : '')} role="region" aria-label="Última operación">
-          <span role="status">{notice}</span>
-          <div className="sup-toast-actions">
-            {!!undoRows.length && supervisor.session && (
+      <div className="pointer-events-none fixed inset-x-3 bottom-[max(14px,env(safe-area-inset-bottom))] z-[35] flex flex-col-reverse items-center gap-3">
+        {/* Batch selection floating bar */}
+        {!movementsSku && supervisor.session && batchMode && (
+          <div className="sup-floating-bar" role="region" aria-label="Selección masiva" onClickCapture={supervisor.recordActivity}>
+            <strong aria-live="polite">
+              {selection.size === 1 ? '1 producto seleccionado' : `${selection.size} productos seleccionados`}
+            </strong>
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
               <Button
                 type="button"
-                className="sup-btn-secondary"
+                className="sup-bar-cancel"
                 disabled={saving}
-                onClick={async () => {
-                  setNotice('Deshaciendo…');
-                  const outcome = await applyLocations(undoRows, true);
-                  if (outcome.status === 'conflict' || outcome.status === 'error') {
-                    setNotice(outcome.error);
-                  }
+                onClick={requestCancelBatch}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                className="sup-btn-primary"
+                disabled={!selection.size || saving}
+                onClick={() => {
+                  setEditIsBatch(true);
+                  setEditTargets([...selection.values()]);
                 }}
               >
-                Deshacer
+                Asignar ubicación
               </Button>
-            )}
-            <Button type="button" className="sup-btn-ghost" aria-label="Cerrar aviso" disabled={saving} onClick={() => setNotice('')}>
-              ✕
-            </Button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* Save notice + Undo toast */}
+        {notice && (
+          <div className="sup-toast" role="region" aria-label="Última operación">
+            <span role="status">{notice}</span>
+            <div className="sup-toast-actions">
+              {!!undoRows.length && supervisor.session && (
+                <Button
+                  type="button"
+                  className="sup-btn-secondary"
+                  disabled={saving}
+                  onClick={async () => {
+                    setNotice('Deshaciendo…');
+                    const outcome = await applyLocations(undoRows, true);
+                    if (outcome.status === 'conflict' || outcome.status === 'error') {
+                      setNotice(outcome.error);
+                    }
+                  }}
+                >
+                  Deshacer
+                </Button>
+              )}
+              <Button type="button" className="sup-btn-ghost" aria-label="Cerrar aviso" disabled={saving} onClick={() => setNotice('')}>
+                ✕
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Supervisor Dialogs */}
       <LocationEditDialog
@@ -910,7 +912,7 @@ function Catalog() {
         saving={saving}
         reauthCounter={reauthCounter}
         onPreview={previewExcel}
-        onSave={rows => applyLocations(rows, false)}
+        onSave={rows => applyLocations(rows, false, true)}
         onClose={() => setExcelOpen(false)}
       />
 

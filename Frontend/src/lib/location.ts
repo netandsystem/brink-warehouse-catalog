@@ -8,8 +8,10 @@ export const fields = [['warehouse', 'Almacén'], ['aisle', 'Estante'], ['bin', 
 export type LocationKey = keyof typeof locationOptions;
 export type Location = Partial<Record<LocationKey, string | null>>;
 export type LocationInput = Location & {sku: string; expectedVersion?: string | null; expectedDeletionId?: number; undoChangeId?: number};
-export const formatLocation = (value?: Location | null) => value?.aisle
-  ? `Almacén ${value.warehouse ?? '—'}, estante ${value.aisle}, casilla ${value.bin}, nivel ${value.level}` : 'Sin ubicación';
+export const hasLocation = (value?: Location | null): value is Location =>
+  !!value && fields.some(([key]) => Boolean(value[key]));
+export const formatLocation = (value?: Location | null) => hasLocation(value)
+  ? `Almacén ${value.warehouse ?? '—'}, estante ${value.aisle ?? '—'}, casilla ${value.bin ?? '—'}, nivel ${value.level ?? '—'}` : 'Sin ubicación';
 
 type LocationTarget = { sku: string; location?: Location | null; expectedVersion?: string | null };
 
@@ -31,7 +33,7 @@ export function buildLocationRows(
     if (filled !== 4 && (batch || filled !== 0)) {
       return { error: `Completa almacén, estante, casilla y nivel del SKU ${product.sku}.` };
     }
-    if (filled === 0 && !product.location?.aisle) {
+    if (filled === 0 && !hasLocation(product.location)) {
       return { error: 'El producto ya está sin ubicación.' };
     }
     rows.push(row);

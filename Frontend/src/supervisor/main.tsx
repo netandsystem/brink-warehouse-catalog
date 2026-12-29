@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { fields, formatLocation, type Location, type LocationInput } from '@/lib/location';
+import { fields, formatLocation, hasLocation, type Location, type LocationInput } from '@/lib/location';
 import { LocationEditor, ProductTitle, type LocationRow } from './editor';
 import { ExcelImport } from './ExcelImport';
 import '@/styles/tailwind.css';
@@ -176,13 +176,13 @@ function Supervisor() {
     } catch {setStatusError('No se pudo cerrar la sesión. Vuelve a intentar.');}
   }
 
-  async function save(rows: LocationInput[], reversing = false) {
+  async function save(rows: LocationInput[], reversing = false, fromExcel = false) {
     if (saveLock.current) return;
     saveLock.current = true;
     setSaving(true);
     const current = generation.current;
     try {
-      const response = await request('/locations/apply',{method:'POST',body:JSON.stringify({rows})});
+      const response = await request('/locations/apply',{method:'POST',body:JSON.stringify({rows,fromExcel})});
       const result = await response.json().catch(() => ({}));
       if (current !== generation.current) return;
       if (response.status === 409) {
@@ -260,7 +260,7 @@ function Supervisor() {
                 aria-label={`${action} SKU ${row.sku}, ${row.description || ''}. ${formatLocation(row)}`}
                 disabled={saving} onClick={event => { if (batch) pick([row],!picked);else {editorButton.current = event.currentTarget;setEditing(row.sku);} }}>
                 <ProductTitle row={row} />
-                <span className={row.aisle ? 'route' : 'route unassigned'}>{row.aisle ? fields.map(([key,label],index) => <RouteStep key={key} label={label} value={row[key]} separator={index > 0} />) : 'Sin ubicación'}</span>
+                <span className={hasLocation(row) ? 'route' : 'route unassigned'}>{hasLocation(row) ? fields.map(([key,label],index) => <RouteStep key={key} label={label} value={row[key]} separator={index > 0} />) : 'Sin ubicación'}</span>
                 <span className="row-action">{batch ? (picked ? '✓ Seleccionado' : 'Seleccionar') : <Icon name="edit" />}</span>
               </Button>
               {editing === row.sku && <LocationEditor products={[row]} saving={saving} save={save} cancel={() => {setEditing(undefined);requestAnimationFrame(() => editorButton.current?.focus());}} />}
@@ -291,7 +291,7 @@ function Supervisor() {
         <div className="dialog-heading"><h2 id="dialogTitle">{dialogMode === 'excel' ? 'Importar Excel' : 'Asignar ubicación'}</h2>
           <Button className="secondary" aria-label="Cerrar ventana" disabled={saving} onClick={() => setDialogMode(undefined)}>Cerrar</Button></div>
         <div>{dialogMode === 'batch' && <LocationEditor products={[...selection.values()]} batch saving={saving} save={save} cancel={() => setDialogMode(undefined)} />}
-          {dialogMode === 'excel' && <ExcelImport saving={saving} save={save} preview={(rows,signal) => request('/locations/preview',{method:'POST',body:JSON.stringify({rows}),signal})} />}</div>
+          {dialogMode === 'excel' && <ExcelImport saving={saving} save={rows => save(rows, false, true)} preview={(rows,signal) => request('/locations/preview',{method:'POST',body:JSON.stringify({rows,fromExcel:true}),signal})} />}</div>
       </dialog>
     </main>
   </>;

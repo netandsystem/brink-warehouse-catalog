@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker, toDateInputValue } from '@/components/ui/date-picker';
-import { buildLocationRows, fields, formatLocation, locationOptions, type Location, type LocationInput } from '@/lib/location';
+import { buildLocationRows, fields, formatLocation, hasLocation, locationOptions, type Location, type LocationInput } from '@/lib/location';
 import { parseLocationRows } from '@/supervisor/ExcelImport';
 import { readLocationWorkbook } from '@/supervisor/workbook';
 import { closeIcon, type Product } from './products';
@@ -385,7 +385,7 @@ export function LocationEditDialog({
 
         {batch && (
           <p className="sup-dialog-hint">
-            Deja en blanco los campos que quieras conservar. Si un producto no tiene ubicación, completa los cuatro campos.
+            Deja en blanco los campos que quieras conservar. Completa los campos que falten en cada producto.
           </p>
         )}
 
@@ -616,7 +616,7 @@ export function ExcelImportDialog({
           </tbody>
         </table>
         <p className="sup-dialog-hint">
-          Almacén: 1 a 3; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 500 SKU sin repetir. Para quitar una ubicación, deja los cuatro campos en blanco.
+          Almacén: 1 a 3; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.
         </p>
         <a className="sup-template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>
           Descargar plantilla Excel
@@ -689,7 +689,7 @@ export type HistoryFilters = {
 };
 
 function HistoryLocationCells({ loc }: { loc?: Location | null }) {
-  if (!loc?.aisle) {
+  if (!hasLocation(loc)) {
     return <span className="sup-history-diff-empty">Sin ubicación</span>;
   }
   return (
@@ -840,10 +840,10 @@ export function HistoryDialog({
                   {rows.map(row => (
                     <tr key={row.id}>
                       <td><strong className="sup-history-sku">{row.sku}</strong></td>
-                      <td className={row.before?.aisle ? undefined : 'sup-history-muted'}>
+                      <td className={hasLocation(row.before) ? undefined : 'sup-history-muted'}>
                         {formatLocation(row.before)}
                       </td>
-                      <td className={row.after?.aisle ? 'sup-history-after' : 'sup-history-muted'}>
+                      <td className={hasLocation(row.after) ? 'sup-history-after' : 'sup-history-muted'}>
                         {formatLocation(row.after)}
                       </td>
                       <td className="sup-history-mono">{row.changedBy || '—'}</td>

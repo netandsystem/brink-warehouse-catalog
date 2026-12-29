@@ -86,8 +86,10 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         });
     }
 
-    [Fact]
-    public async Task ImportsTwoProductsFromWorkbookAndPersistsTheirLocations()
+    [Theory]
+    [InlineData(" aL maCéN ", " eS tAnTe ")]
+    [InlineData(" ALMACEN\u00A0", " pA SiLLo ")]
+    public async Task ImportsTwoProductsFromWorkbookAndPersistsTheirLocations(string warehouseHeader, string aisleHeader)
     {
         var page = await LoginAndOpenImport();
         var applyResponse = page.WaitForResponseAsync(response =>
@@ -95,7 +97,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
         {
             Name = "ubicaciones.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            Buffer = Workbook("A01", "B02")
+            Buffer = Workbook(" \u00A0A01  ", " B02 ", warehouseHeader, aisleHeader)
         });
         await Expect(page.GetByText("2 ubicaciones se actualizarán.")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true }).ClickAsync();
@@ -111,7 +113,50 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
     }
 
     [Fact]
-    public async Task RejectsWholeWorkbookWhenOneSkuIsUnknown()
+    public async Task CompletesPartialLocationsAcrossImportsAndUndoRestoresThePartialState()
+    {
+        var page = await LoginAndOpenImport();
+        var import = page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true });
+        await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
+        {
+            Name = "ubicaciones-parciales.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Buffer = Workbook("A01", "B02", overrides: new Dictionary<string, string>
+            {
+                ["C2"] = "", ["D2"] = "", ["E2"] = ""
+            })
+        });
+        await Expect(page.GetByText("2 ubicaciones se actualizarán.")).ToBeVisibleAsync();
+        await import.ClickAsync();
+        await Expect(page.GetByText("2 ubicaciones guardadas.")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Editar ubicación de A01" }).First).ToBeVisibleAsync();
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
+        await page.GetByText("O pegar filas desde Excel").ClickAsync();
+        await page.Locator("#supExcelPaste").FillAsync("A01");
+        await Expect(page.GetByText("Fila 1: indica un SKU y completa al menos un campo de ubicación.")).ToBeVisibleAsync();
+        await Expect(import).ToBeDisabledAsync();
+
+        await page.Locator("#supExcelPaste").FillAsync("A01\t\t\t7");
+        await Expect(page.GetByText("1 ubicación se actualizará.")).ToBeVisibleAsync();
+        await import.ClickAsync();
+        await Expect(page.GetByText("Ubicación guardada.", new() { Exact = true })).ToBeVisibleAsync();
+
+        await using var db = new WarehouseDb(fixture.LocationOptions);
+        var updated = await db.Locations.AsNoTracking().SingleAsync(x => x.Sku == "A01");
+        Assert.Equal(("1", null, "7", null), (updated.Warehouse, updated.Aisle, updated.Bin, updated.Level));
+        var historyPayload = await page.EvaluateAsync<JsonElement>("async () => (await fetch('/api/supervisor/locations/history?sku=A01')).json()");
+        var latest = historyPayload.GetProperty("rows")[0];
+        Assert.Equal("1", latest.GetProperty("before").GetProperty("warehouse").GetString());
+        Assert.Equal("7", latest.GetProperty("after").GetProperty("bin").GetString());
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Deshacer", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("Cambios deshechos.")).ToBeVisibleAsync();
+        var restored = await db.Locations.AsNoTracking().SingleAsync(x => x.Sku == "A01");
+        Assert.Equal(("1", null, null, null), (restored.Warehouse, restored.Aisle, restored.Bin, restored.Level));
+    }
+
+    [Fact]
+    public async Task PreservesInternalSkuSpacesAndRejectsTheWholeWorkbookWhenTheSkuIsUnknown()
     {
         var page = await LoginAndOpenImport();
         var applyRequests = 0;
@@ -120,11 +165,11 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
         {
             Name = "ubicaciones-invalidas.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            Buffer = Workbook("A01", "ZZZ")
+            Buffer = Workbook("A01", " B0 2 ")
         });
         var payload = await (await preview).JsonAsync();
         Assert.Contains(payload!.Value.GetProperty("rows").EnumerateArray(), row =>
-            row.GetProperty("sku").GetString() == "ZZZ" && row.GetProperty("error").GetString() == "SKU desconocido.");
+            row.GetProperty("sku").GetString() == "B0 2" && row.GetProperty("error").GetString() == "SKU desconocido.");
         await Expect(page.GetByText("Corrige las filas indicadas y vuelve a cargarlas.")).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true })).ToBeDisabledAsync();
 
@@ -135,7 +180,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': session.csrfToken },
                 body: JSON.stringify({ rows: [
                     { sku: 'A01', warehouse: '1', aisle: 'A', bin: '4', level: '2' },
-                    { sku: 'ZZZ', warehouse: '2', aisle: 'B', bin: '12', level: '1' }
+                    { sku: 'B0 2', warehouse: '2', aisle: 'B', bin: '12', level: '1' }
                 ] })
             });
             return response.status;
@@ -147,20 +192,74 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         Assert.Empty(await db.LocationChanges.AsNoTracking().ToArrayAsync());
     }
 
-    private async Task<IPage> LoginAndOpenImport()
+    [Theory]
+    [InlineData(260, ColorScheme.Light)]
+    [InlineData(260, ColorScheme.Dark)]
+    [InlineData(1280, ColorScheme.Light)]
+    [InlineData(1280, ColorScheme.Dark)]
+    public async Task BatchActionsStayInsideTheFloatingBar(int width, ColorScheme colorScheme)
     {
-        var context = await browser!.NewContextAsync(new BrowserNewContextOptions { ServiceWorkers = ServiceWorkerPolicy.Block });
+        var page = await Login(new ViewportSize { Width = width, Height = 800 }, colorScheme);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Edición masiva" }).ClickAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Seleccionar visibles" }).CheckAsync();
+
+        var bar = page.GetByRole(AriaRole.Region, new() { Name = "Selección masiva" });
+        var assign = bar.GetByRole(AriaRole.Button, new() { Name = "Asignar ubicación", Exact = true });
+        await Expect(assign).ToBeEnabledAsync();
+        var barBounds = await bar.BoundingBoxAsync();
+        Assert.NotNull(barBounds);
+        var cancel = bar.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true });
+        var countBounds = await bar.Locator("[aria-live=polite]").BoundingBoxAsync();
+        Assert.NotNull(countBounds);
+        foreach (var button in new[] { assign, cancel })
+        {
+            var bounds = await button.BoundingBoxAsync();
+            Assert.NotNull(bounds);
+            Assert.True(bounds.X >= barBounds.X && bounds.X + bounds.Width <= barBounds.X + barBounds.Width);
+            Assert.True(bounds.Y > countBounds.Y + countBounds.Height && bounds.Y + bounds.Height <= barBounds.Y + barBounds.Height);
+        }
+
+        if (width == 1280)
+        {
+            var cancelBounds = await cancel.BoundingBoxAsync();
+            var assignBounds = await assign.BoundingBoxAsync();
+            Assert.NotNull(cancelBounds);
+            Assert.NotNull(assignBounds);
+            Assert.InRange(Math.Abs(cancelBounds.Y - assignBounds.Y), 0f, 1f);
+            Assert.InRange(cancelBounds.X - barBounds.X, 14f, 16f);
+            Assert.InRange(barBounds.X + barBounds.Width - assignBounds.X - assignBounds.Width, 14f, 16f);
+        }
+
+        await assign.ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { NameRegex = new("^Asignar ubicación") })).ToBeVisibleAsync();
+    }
+
+    private async Task<IPage> Login(ViewportSize? viewport = null, ColorScheme? colorScheme = null)
+    {
+        var context = await browser!.NewContextAsync(new BrowserNewContextOptions
+        {
+            ServiceWorkers = ServiceWorkerPolicy.Block,
+            ViewportSize = viewport,
+            ColorScheme = colorScheme
+        });
         var page = await context.NewPageAsync();
         await page.GotoAsync(address);
         await page.GetByRole(AriaRole.Button, new() { Name = "Acceso supervisor" }).ClickAsync();
         await page.Locator("#supCedula").FillAsync(Cedula);
         await page.Locator("#supPassword").FillAsync(Password);
         await page.GetByRole(AriaRole.Button, new() { Name = "Ingresar", Exact = true }).ClickAsync();
+        return page;
+    }
+
+    private async Task<IPage> LoginAndOpenImport()
+    {
+        var page = await Login();
         await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
         return page;
     }
 
-    private byte[] Workbook(string firstSku, string secondSku)
+    private byte[] Workbook(string firstSku, string secondSku, string? warehouseHeader = null, string? aisleHeader = null,
+        Dictionary<string, string>? overrides = null)
     {
         using var stream = new MemoryStream(File.ReadAllBytes(Path.Combine(root, "wwwroot", "supervisor", "Plantilla-ubicaciones.xlsx")));
         // MemoryStream(byte[]) is not expandable, so copy it before updating the ZIP.
@@ -172,8 +271,24 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
             XDocument xml;
             using (var input = entry.Open()) xml = XDocument.Load(input);
             XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-            foreach (var (reference, sku) in new[] { ("A2", firstSku), ("A3", secondSku) })
-                xml.Descendants(ns + "c").Single(cell => (string?)cell.Attribute("r") == reference).Descendants(ns + "t").Single().Value = sku;
+            var cells = xml.Descendants(ns + "c").ToDictionary(cell => (string)cell.Attribute("r")!, cell => cell.Descendants(ns + "t").Single());
+            cells["A2"].Value = firstSku;
+            cells["A3"].Value = secondSku;
+            if (warehouseHeader is not null && aisleHeader is not null)
+            {
+                cells["A1"].Value = " s K u ";
+                cells["B1"].Value = warehouseHeader;
+                cells["C1"].Value = aisleHeader;
+                cells["D1"].Value = " Ca SiLLa ";
+                cells["E1"].Value = " NiVEL ";
+                foreach (var (reference, value) in new[]
+                {
+                    ("B2", " 1 "), ("C2", " a "), ("D2", " 4 "), ("E2", " 2 "),
+                    ("B3", " 2 "), ("C3", " b "), ("D3", " 12 "), ("E3", " 1 ")
+                }) cells[reference].Value = value;
+            }
+            if (overrides is not null)
+                foreach (var (reference, value) in overrides) cells[reference].Value = value;
             entry.Delete();
             using var target = archive.CreateEntry("xl/worksheets/sheet1.xml").Open();
             xml.Save(target);
