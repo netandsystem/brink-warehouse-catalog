@@ -185,7 +185,7 @@ Configura `SENTRY_DSN` en el entorno del contenedor para enviar errores a Sentry
 
 Al recibir cambios en `main`, GitHub Actions ejecuta las pruebas y publica la imagen `netandsystem/brink-warehouse-catalog` con las etiquetas de la versión del proyecto, el SHA del commit y `latest`. Después publica la etiqueta Git `v<versión>`. Configura los secretos de GitHub `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN` con acceso al repositorio de Docker Hub. Los cambios en `development` y las solicitudes de extracción ejecutan las validaciones.
 
-La variable Catalog__RefreshIntervalSeconds configura la renovación automática de existencias. El valor predeterminado es 30 segundos y admite valores entre 5 y 3600.
+La variable `Catalog__RefreshIntervalSeconds` configura el intervalo de actualización automática del catálogo. El valor predeterminado es 120 segundos (2 minutos) y admite valores entre 5 y 3600 segundos. Durante la actualización en segundo plano, la pestaña mantiene visibles los últimos resultados, incluso si la consulta falla. Las pestañas ocultas omiten la actualización periódica y consultan al volver a primer plano.
 
 ### Configuración local por desarrollador
 
