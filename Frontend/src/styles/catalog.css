@@ -293,7 +293,13 @@ button.dense-thumb { cursor: zoom-in; }
 .location-step { display: grid; gap: 4px; line-height: 1.1; }
 .location-step small { font-size: 12px; }
 .location-step strong { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.location-chevron { width: 12px; height: 12px; color: var(--catalog-muted); }
+.location-chevron {
+  width: 12px;
+  height: 12px;
+  color: var(--catalog-muted);
+  align-self: end;
+  margin-bottom: 3px;
+}
 .product-location.is-unset { text-align: center; color: var(--catalog-muted); font-size: 13px; }
 
 @container catalog (717px <= width <= 900px) {
