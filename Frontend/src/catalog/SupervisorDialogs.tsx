@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 're
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
+import { DatePicker, toDateInputValue } from '@/components/ui/date-picker';
 import { fields, formatLocation, locationOptions, type Location, type LocationInput } from '@/lib/location';
 import { parseLocationRows } from '@/supervisor/ExcelImport';
 import { readLocationWorkbook } from '@/supervisor/workbook';
@@ -738,10 +739,12 @@ export function HistoryDialog({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [dialogEl, setDialogEl] = useState<HTMLDialogElement | null>(null);
 
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
+    setDialogEl(el);
     if (open && !el.open) el.showModal();
     else if (!open && el.open) el.close();
   }, [open]);
@@ -749,11 +752,7 @@ export function HistoryDialog({
   const hasActiveFilters = Boolean(filters.sku.trim() || filters.dateFrom || filters.dateTo);
 
   function setToday() {
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    const today = `${yyyy}-${mm}-${dd}`;
+    const today = toDateInputValue(new Date());
     onChangeFilters({ ...filters, dateFrom: today, dateTo: today, page: 1 });
   }
 
@@ -788,24 +787,26 @@ export function HistoryDialog({
           <div className="sup-history-date-row">
             <div className="sup-field">
               <label htmlFor="historyDateFrom">Desde</label>
-              <Input
+              <DatePicker
                 id="historyDateFrom"
-                className="sup-input"
-                type="date"
-                max={filters.dateTo || undefined}
+                label="Desde"
+                variant="field"
                 value={filters.dateFrom}
-                onChange={event => onChangeFilters({ ...filters, dateFrom: event.target.value, page: 1 })}
+                maxIso={filters.dateTo || undefined}
+                portalContainer={dialogEl}
+                onChange={next => onChangeFilters({ ...filters, dateFrom: next, page: 1 })}
               />
             </div>
             <div className="sup-field">
               <label htmlFor="historyDateTo">Hasta</label>
-              <Input
+              <DatePicker
                 id="historyDateTo"
-                className="sup-input"
-                type="date"
-                min={filters.dateFrom || undefined}
+                label="Hasta"
+                variant="field"
                 value={filters.dateTo}
-                onChange={event => onChangeFilters({ ...filters, dateTo: event.target.value, page: 1 })}
+                minIso={filters.dateFrom || undefined}
+                portalContainer={dialogEl}
+                onChange={next => onChangeFilters({ ...filters, dateTo: next, page: 1 })}
               />
             </div>
           </div>
