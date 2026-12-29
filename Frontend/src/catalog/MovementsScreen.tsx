@@ -105,6 +105,17 @@ function parseUserDate(raw: string): string | null {
   return toDateInputValue(candidate);
 }
 
+const displayDateFormatter = new Intl.DateTimeFormat('es-VE', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric'
+});
+
+function formatDisplayDate(iso: string) {
+  const parsed = parseIsoDate(iso);
+  return parsed ? displayDateFormatter.format(parsed) : '';
+}
+
 function DateInputRow({
   id,
   label,
@@ -124,14 +135,18 @@ function DateInputRow({
   const [open, setOpen] = useState(false);
   const [invalid, setInvalid] = useState(false);
 
-  useEffect(() => {
-    setText(formatInputDate(value));
-    setInvalid(false);
-  }, [value]);
-
   const selectedDate = parseIsoDate(value);
   const minDate = minIso ? parseIsoDate(minIso) : undefined;
   const maxDate = maxIso ? parseIsoDate(maxIso) : undefined;
+  const [viewMonth, setViewMonth] = useState<Date>(() => selectedDate ?? minDate ?? maxDate ?? new Date());
+
+  useEffect(() => {
+    setText(formatInputDate(value));
+    setInvalid(false);
+    const parsed = parseIsoDate(value);
+    if (parsed) setViewMonth(parsed);
+  }, [value]);
+
   const disabledMatcher = minDate && maxDate
     ? [{ before: minDate }, { after: maxDate }]
     : minDate
@@ -139,6 +154,15 @@ function DateInputRow({
       : maxDate
         ? { after: maxDate }
         : undefined;
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (nextOpen) {
+      setText(formatInputDate(value));
+      setInvalid(false);
+      setViewMonth(selectedDate ?? minDate ?? maxDate ?? new Date());
+    }
+  }
 
   function handleTextChange(next: string) {
     setText(next);
@@ -150,15 +174,18 @@ function DateInputRow({
     const parsed = parseUserDate(next);
     if (parsed !== null) {
       setInvalid(false);
+      const parsedDate = parseIsoDate(parsed);
+      if (parsedDate) setViewMonth(parsedDate);
       if (parsed !== value) onChange(parsed);
     }
   }
 
-  function handleBlur() {
+  function commitText(closeOnValid = false) {
     const trimmed = text.trim();
     if (!trimmed) {
       setInvalid(false);
       if (value) onChange('');
+      if (closeOnValid) setOpen(false);
       return;
     }
     const parsed = parseUserDate(trimmed);
@@ -168,6 +195,7 @@ function DateInputRow({
       setInvalid(false);
       setText(formatInputDate(parsed));
       if (parsed !== value) onChange(parsed);
+      if (closeOnValid) setOpen(false);
     }
   }
 
@@ -177,80 +205,109 @@ function DateInputRow({
   }
 
   return (
-    <div className={cn('movements-date-row', open && 'is-open', invalid && 'is-invalid')}>
-      <label className="movements-date-row-label" htmlFor={id}>
-        {label}
-      </label>
-      <input
-        id={id}
-        type="text"
-        inputMode="numeric"
-        className="movements-date-row-input"
-        placeholder="dd/mm/aaaa"
-        aria-invalid={invalid || undefined}
-        value={text}
-        onChange={event => handleTextChange(event.target.value)}
-        onBlur={handleBlur}
-        onKeyDown={event => {
-          if (event.key === 'Enter') handleBlur();
-        }}
-      />
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="movements-date-cal-btn"
-            aria-label={`Abrir calendario para ${label}`}
-            title={`Elegir fecha ${label.toLowerCase()}`}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn('movements-date-row-trigger', open && 'is-open')}
+          aria-label={`Elegir fecha ${label.toLowerCase()}`}
+        >
+          <span className="movements-date-row-label">{label}</span>
+          <span className={cn('movements-date-row-value', !value && 'is-placeholder')}>
+            {value ? formatDisplayDate(value) : 'Elegir fecha'}
+          </span>
+          <span className="movements-date-cal-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="4" width="18" height="18" rx="2" />
               <path d="M16 2v4M8 2v4M3 10h18" />
             </svg>
-          </button>
-        </PopoverTrigger>
+          </span>
+        </button>
+      </PopoverTrigger>
 
-        <PopoverContent className="movements-cal-popover" align="start" sideOffset={8}>
-          <div className="movements-cal-head">
-            <span className="movements-cal-summary">{label}</span>
-            {value && (
+      <PopoverContent className="movements-cal-popover" align="start" sideOffset={8}>
+        <div className="movements-cal-head">
+          <span className="movements-cal-summary">Fecha {label.toLowerCase()}</span>
+          {value && (
+            <button
+              type="button"
+              className="movements-rail-clear"
+              onClick={() => { onChange(''); setOpen(false); }}
+            >
+              Quitar
+            </button>
+          )}
+        </div>
+
+        <div className="movements-cal-input-box">
+          <div className={cn('movements-cal-input-wrap', invalid && 'is-invalid')}>
+            <svg className="movements-cal-input-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+            <input
+              id={id}
+              type="text"
+              inputMode="numeric"
+              className="movements-cal-text-input"
+              placeholder="Escribir fecha (dd/mm/aaaa)"
+              aria-label={`Escribir fecha ${label.toLowerCase()} en formato día, mes y año`}
+              aria-invalid={invalid || undefined}
+              value={text}
+              onChange={event => handleTextChange(event.target.value)}
+              onBlur={() => commitText(false)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  commitText(true);
+                }
+              }}
+            />
+            {text && (
               <button
                 type="button"
-                className="movements-rail-clear"
-                onClick={() => { onChange(''); setOpen(false); }}
+                className="movements-cal-input-clear"
+                aria-label="Borrar texto de fecha"
+                onClick={() => { setText(''); setInvalid(false); if (value) onChange(''); }}
               >
-                Quitar
+                ×
               </button>
             )}
           </div>
+          {invalid && (
+            <span className="movements-cal-input-error" role="alert">
+              Formato inválido · usa dd/mm/aaaa
+            </span>
+          )}
+        </div>
 
-          <Calendar
-            mode="single"
-            selected={selectedDate}
-            defaultMonth={selectedDate ?? minDate ?? maxDate ?? new Date()}
-            disabled={disabledMatcher}
-            onSelect={handleSelect}
-          />
+        <Calendar
+          mode="single"
+          selected={selectedDate}
+          month={viewMonth}
+          onMonthChange={setViewMonth}
+          disabled={disabledMatcher}
+          onSelect={handleSelect}
+        />
 
-          <div className="movements-cal-foot">
-            <button
-              type="button"
-              className="movements-cal-today"
-              onClick={() => { onChange(toDateInputValue(new Date())); setOpen(false); }}
-            >
-              Hoy
-            </button>
-            <Button
-              type="button"
-              className="sup-btn-secondary sup-btn-compact"
-              onClick={() => setOpen(false)}
-            >
-              Cerrar
-            </Button>
-          </div>
-        </PopoverContent>
-      </Popover>
-    </div>
+        <div className="movements-cal-foot">
+          <button
+            type="button"
+            className="movements-cal-today"
+            onClick={() => { onChange(toDateInputValue(new Date())); setOpen(false); }}
+          >
+            Hoy
+          </button>
+          <Button
+            type="button"
+            className="sup-btn-secondary sup-btn-compact"
+            onClick={() => setOpen(false)}
+          >
+            Cerrar
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
