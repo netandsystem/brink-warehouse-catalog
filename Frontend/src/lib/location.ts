@@ -1,5 +1,5 @@
 export const locationOptions = {
-  warehouse: ['1', '2', '3'],
+  warehouse: ['1', '2', '3', '5'],
   aisle: ['A', 'B', 'C'],
   bin: Array.from({length: 50}, (_, i) => String(i + 1)),
   level: Array.from({length: 50}, (_, i) => String(i + 1))

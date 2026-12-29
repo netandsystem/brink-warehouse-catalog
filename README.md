@@ -96,7 +96,7 @@ docker compose exec app dotnet Brink.WarehouseCatalog.dll supervisors close-enro
 En **Editar ubicaciones**, busque por SKU o descripción. Toque un producto, edite almacén, estante, casilla y nivel y pulse **Guardar**. Complete los cuatro campos para guardar una ubicación. Para quitarla, pulse **Quitar ubicación** y guarde.
 
 - **Edición masiva** permite seleccionar productos en varias páginas y asignarles valores comunes. Los campos vacíos conservan su valor para cada producto.
-- **Importar Excel** acepta un archivo `.xlsx` de hasta 3 MB o filas pegadas desde Excel. Descargue la plantilla y use la primera hoja con los encabezados **SKU, Almacén, Estante, Casilla, Nivel**. Use almacén 1 a 3, estante A, B o C y casilla y nivel 1 a 50. Complete al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual. Cada lote admite hasta 500 SKU distintos. Corrija los errores indicados antes de pulsar **Importar**.
+- **Importar Excel** acepta un archivo `.xlsx` de hasta 3 MB o filas pegadas desde Excel. Descargue la plantilla y use la primera hoja con los encabezados **SKU, Almacén, Estante, Casilla, Nivel**. Use almacén 1, 2, 3 o 5, estante A, B o C y casilla y nivel 1 a 50. Complete al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual. Cada lote admite hasta 500 SKU distintos. Corrija los errores indicados antes de pulsar **Importar**.
 - **Deshacer** revierte el último guardado de la página mientras siga abierta. El guardado y su reversión quedan en el historial. Si otro supervisor modificó alguna de esas ubicaciones después del guardado, se rechaza la reversión completa.
 
 

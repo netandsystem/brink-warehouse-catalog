@@ -299,7 +299,7 @@ internal static class LocationEndpoints
             error = "Completa almacén, estante, casilla y nivel.";
             return null;
         }
-        if (warehouse is not (null or "1" or "2" or "3") || aisle is not (null or "A" or "B" or "C") ||
+        if (warehouse is not (null or "1" or "2" or "3" or "5") || aisle is not (null or "A" or "B" or "C") ||
             !IsValidPosition(bin) || !IsValidPosition(level))
         {
             error = "Selecciona valores válidos para la ubicación.";

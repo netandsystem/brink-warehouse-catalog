@@ -55,6 +55,10 @@ public sealed class LocationModelTests
         Assert.Equal("2", valid.Warehouse);
         Assert.Null(LocationEndpoints.MakeValues(null, "A", "1", "1", out error));
         Assert.NotNull(error);
+        Assert.Equal("5", LocationEndpoints.MakeValues("5", "A", "1", "1", out error)!.Warehouse);
+        Assert.Null(error);
+        Assert.Null(LocationEndpoints.MakeValues("4", "A", "1", "1", out error));
+        Assert.NotNull(error);
         Assert.Null(LocationEndpoints.MakeValues("1", "9", "1", "1", out error));
         Assert.NotNull(error);
         Assert.Null(LocationEndpoints.MakeValues(null, null, null, null, out error));
