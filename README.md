@@ -164,6 +164,17 @@ dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.cspr
 
 Testcontainers inicia un SQL Server 2022 temporal compartido por las pruebas de integración, carga los datos ficticios de Saint desde `Fixtures/saint-fixture.sql` y aplica las migraciones EF Core en una base de ubicaciones separada. Al terminar elimina el contenedor. Las pruebas usan las conexiones del contenedor y funcionan sin cadenas de conexión en `appsettings.Development.json`.
 
+Las pruebas de importación Excel usan Playwright y la aplicación compilada. Antes de ejecutarlas por primera vez, prepara el frontend y Chromium:
+
+```powershell
+pnpm --dir Frontend install --frozen-lockfile
+pnpm --dir Frontend build
+dotnet build tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj --configuration Release
+pwsh tests/Brink.WarehouseCatalog.Tests/bin/Release/net10.0/playwright.ps1 install chromium
+```
+
+Las pruebas inician la aplicación en un puerto local y utilizan únicamente las bases temporales de Testcontainers.
+
 Para ejecutar solo las pruebas sin Docker, agrega `--filter "Category!=Integration"`. Para ejecutar solo las pruebas con SQL Server, agrega `--filter "Category=Integration"`.
 
 ## Observabilidad
