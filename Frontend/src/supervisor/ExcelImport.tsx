@@ -73,6 +73,6 @@ export function ExcelImport({preview, save, saving}: {
       <ul aria-label="SKU no encontrados">{unknownSkus.map(sku => <li key={sku}>{sku}</li>)}</ul>
     </div>}
     {!!errors.length && <ul className="excel-errors">{errors.map((error,index) => <li key={index}>{error}</li>)}</ul>}
-    <Button className="primary" disabled={saving || !rows.length} onClick={async () => {setFeedback('Guardando…');setFeedback(await save(rows) ?? '');}}>Importar</Button>
+    <Button className="primary" disabled={saving || !rows.length} onClick={async () => {setFeedback('Guardando…');setFeedback(await save(rows) ?? '');}}>{saving ? <><span className="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" aria-hidden="true" />Importando…</> : 'Importar'}</Button>
   </>;
 }

@@ -724,7 +724,7 @@ export function ExcelImportDialog({
             Cancelar
           </Button>
           <Button type="button" className="sup-btn-primary" disabled={saving || validating || !rows.length} onClick={() => void executeImport()}>
-            {saving ? 'Importando…' : 'Importar'}
+            {saving ? <><span className="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" aria-hidden="true" />Importando…</> : 'Importar'}
           </Button>
         </div>
       </div>
