@@ -70,7 +70,7 @@ public sealed class SupervisorAccessTests
 
     /**
      * Objetivo: Verificar que una sesión estándar (no persistente) vence tras
-     * 15 minutos de inactividad y respeta el tope absoluto de 8 horas aun con actividad.
+     * 30 minutos de inactividad y respeta el tope absoluto de 8 horas aun con actividad.
      */
     [Fact]
     public void StandardSessionExpiresAfterIdleTimeoutAndAbsoluteCeiling()
@@ -89,16 +89,20 @@ public sealed class SupervisorAccessTests
         var passive = SupervisorSessionPolicy.Evaluate(principal, start.AddMinutes(10), isPassiveCheck: true);
         Assert.True(passive.IsValid);
         Assert.Null(passive.RefreshedPrincipal);
+        Assert.Equal(start.AddMinutes(30), passive.IdleExpiresUtc);
 
-        // Con actividad antes de los 15 min se renueva la marca de actividad sin mover el tope de 8 horas.
+        // Con actividad antes de los 30 min se renueva la marca de actividad sin mover el tope de 8 horas.
         var active = SupervisorSessionPolicy.Evaluate(principal, start.AddMinutes(10), isPassiveCheck: false);
         Assert.True(active.IsValid);
         Assert.NotNull(active.RefreshedPrincipal);
         Assert.Equal(start.AddHours(8), active.AbsoluteExpiresUtc);
+        Assert.Equal(start.AddMinutes(40), active.IdleExpiresUtc);
 
-        // Sin actividad por más de 15 min desde la última actividad, la sesión se rechaza.
-        var idleExpired = SupervisorSessionPolicy.Evaluate(active.RefreshedPrincipal, start.AddMinutes(26), isPassiveCheck: false);
-        Assert.False(idleExpired.IsValid);
+        // Justo antes del límite sigue vigente. Al llegar, una acción tardía no la reabre.
+        var previousMinute = SupervisorSessionPolicy.Evaluate(active.RefreshedPrincipal, start.AddMinutes(39), isPassiveCheck: true);
+        Assert.True(previousMinute.IsValid);
+        Assert.Equal(start.AddMinutes(40), previousMinute.IdleExpiresUtc);
+        Assert.False(SupervisorSessionPolicy.Evaluate(active.RefreshedPrincipal, start.AddMinutes(40), isPassiveCheck: false).IsValid);
 
         // Mantener actividad hasta poco antes del límite para aislar el vencimiento absoluto.
         var current = principal;
@@ -134,6 +138,7 @@ public sealed class SupervisorAccessTests
         var afterTwoWeeks = SupervisorSessionPolicy.Evaluate(principal, start.AddDays(14), isPassiveCheck: false);
         Assert.True(afterTwoWeeks.IsValid);
         Assert.True(afterTwoWeeks.Persistent);
+        Assert.Null(afterTwoWeeks.IdleExpiresUtc);
         Assert.Null(afterTwoWeeks.RefreshedPrincipal);
 
         var afterThirtyDays = SupervisorSessionPolicy.Evaluate(principal, start.AddDays(30), isPassiveCheck: false);

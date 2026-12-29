@@ -180,6 +180,8 @@ export function LoginDialog({
 
 export function LocationEditDialog({
   products,
+  suspended,
+  onActivity,
   batch,
   saving,
   reauthCounter,
@@ -188,6 +190,8 @@ export function LocationEditDialog({
   onClose
 }: {
   products: Product[];
+  suspended: boolean;
+  onActivity: () => void;
   batch: boolean;
   saving: boolean;
   reauthCounter: number;
@@ -216,12 +220,12 @@ export function LocationEditDialog({
     const el = dialog.current;
     setDialogEl(el);
     if (!el) return;
-    if (open && !el.open) {
+    if (open && !suspended && !el.open) {
       el.showModal();
-    } else if (!open && el.open) {
+    } else if ((!open || suspended) && el.open) {
       el.close();
     }
-  }, [open]);
+  }, [open, suspended]);
 
   useEffect(() => {
     if (!open) return;
@@ -363,7 +367,7 @@ export function LocationEditDialog({
         </Button>
       </div>
 
-      <form className="sup-dialog-body" onSubmit={handleSubmit}>
+      <form className="sup-dialog-body" onSubmit={handleSubmit} onClickCapture={onActivity} onChangeCapture={onActivity}>
         {conflictInfo && (
           <div className="sup-alert is-warning" role="alert">
             <strong>La ubicación cambió en el servidor</strong>
@@ -455,6 +459,8 @@ type PreviewRow = { sku: string; after?: Location | null; expectedVersion?: stri
 
 export function ExcelImportDialog({
   open,
+  suspended,
+  onActivity,
   saving,
   reauthCounter,
   onPreview,
@@ -462,6 +468,8 @@ export function ExcelImportDialog({
   onClose
 }: {
   open: boolean;
+  suspended: boolean;
+  onActivity: () => void;
   saving: boolean;
   reauthCounter: number;
   onPreview: (rows: LocationInput[], signal: AbortSignal) => Promise<{ response: Response; expired: boolean }>;
@@ -476,23 +484,28 @@ export function ExcelImportDialog({
   const [feedback, setFeedback] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const pendingAction = useRef<'save' | null>(null);
+  const pendingPreview = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      requestRef.current?.abort();
+      return;
+    }
+    setRows([]);
+    setFeedback('');
+    setErrors([]);
+    pendingAction.current = null;
+    pendingPreview.current = null;
+    if (fileRef.current) fileRef.current.value = '';
+    if (pasteRef.current) pasteRef.current.value = '';
+  }, [open]);
 
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
-    if (open && !el.open) {
-      setRows([]);
-      setFeedback('');
-      setErrors([]);
-      pendingAction.current = null;
-      if (fileRef.current) fileRef.current.value = '';
-      if (pasteRef.current) pasteRef.current.value = '';
-      el.showModal();
-    } else if (!open && el.open) {
-      requestRef.current?.abort();
-      el.close();
-    }
-  }, [open]);
+    if (open && !suspended && !el.open) el.showModal();
+    else if ((!open || suspended) && el.open) el.close();
+  }, [open, suspended]);
 
   useEffect(() => () => requestRef.current?.abort(), []);
 
@@ -502,6 +515,7 @@ export function ExcelImportDialog({
     requestRef.current = controller;
     setRows([]);
     setErrors([]);
+    pendingPreview.current = null;
     setFeedback('Validando filas…');
     try {
       const entries = await read();
@@ -510,6 +524,7 @@ export function ExcelImportDialog({
       const { response, expired } = await onPreview(parsed, controller.signal);
       if (controller.signal.aborted) return;
       if (expired) {
+        pendingPreview.current = () => { void prepare(read, requireHeader); };
         setFeedback('Inicia sesión para validar las filas cargadas.');
         return;
       }
@@ -557,9 +572,12 @@ export function ExcelImportDialog({
   }
 
   useEffect(() => {
-    if (reauthCounter > 0 && open && pendingAction.current === 'save') {
+    if (!reauthCounter || !open) return;
+    if (pendingAction.current === 'save') {
       pendingAction.current = null;
       void executeImport();
+    } else if (pendingPreview.current) {
+      pendingPreview.current();
     }
   }, [reauthCounter]);
 
@@ -581,7 +599,7 @@ export function ExcelImportDialog({
         </Button>
       </div>
 
-      <div className="sup-dialog-body">
+      <div className="sup-dialog-body" onClickCapture={onActivity} onChangeCapture={onActivity}>
         <p className="sup-dialog-intro">
           Usa la primera hoja de un archivo <code>.xlsx</code> con una fila por producto y estos encabezados:
         </p>
@@ -688,6 +706,7 @@ function HistoryLocationCells({ loc }: { loc?: Location | null }) {
 
 export function HistoryDialog({
   open,
+  onActivity,
   loading,
   error,
   validationError,
@@ -699,6 +718,7 @@ export function HistoryDialog({
   onClose
 }: {
   open: boolean;
+  onActivity: () => void;
   loading: boolean;
   error: boolean;
   validationError: string;
@@ -741,7 +761,7 @@ export function HistoryDialog({
           {closeIcon}
         </Button>
       </div>
-      <div className="sup-dialog-body">
+      <div className="sup-dialog-body" onClickCapture={onActivity} onChangeCapture={onActivity}>
         <div className="sup-history-filters" role="search" aria-label="Filtrar historial de cambios">
           <div className="sup-field sup-history-sku-field">
             <label htmlFor="historySkuFilter">Código de producto (prefijo)</label>

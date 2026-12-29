@@ -6,6 +6,7 @@ import type { LocationInput } from '@/lib/location';
 import { Header } from './Header';
 import { Banners } from './Banners';
 import { InstallSheet } from './InstallSheet';
+import { SessionExpiryNotice } from './SessionExpiryNotice';
 import { MovementsScreen } from './MovementsScreen';
 import { useInstall } from './useInstall';
 import { useCatalog } from './useCatalog';
@@ -84,8 +85,8 @@ function Catalog() {
   const [undoRows, setUndoRows] = useState<LocationInput[]>([]);
   const [toolbarError, setToolbarError] = useState('');
 
-  const hasOpenEditorRef = useRef(false);
-  hasOpenEditorRef.current = editTargets.length > 0 || excelOpen;
+  const hasDraftRef = useRef(false);
+  hasDraftRef.current = editTargets.length > 0 || excelOpen || (batchMode && selection.size > 0);
 
   const clearSupervisorWorkspace = useCallback(() => {
     setOnlyMissing(false);
@@ -102,13 +103,10 @@ function Catalog() {
 
   const supervisor = useSupervisor({
     onPassiveExpiration: () => {
-      if (hasOpenEditorRef.current) {
-        setLoginReauth(true);
-        setLoginOpen(true);
-      } else {
-        clearSupervisorWorkspace();
-        setExpiredNotice(true);
-      }
+      setHistoryOpen(false);
+      setConfirmCancelBatch(false);
+      if (!hasDraftRef.current) clearSupervisorWorkspace();
+      setExpiredNotice(true);
     }
   });
 
@@ -235,12 +233,13 @@ function Catalog() {
 
   function handleSessionExpiredDuringOperation(preserveOpenForm: boolean) {
     supervisor.markExpired();
-    if (preserveOpenForm && hasOpenEditorRef.current) {
+    setHistoryOpen(false);
+    setConfirmCancelBatch(false);
+    if (!hasDraftRef.current) clearSupervisorWorkspace();
+    setExpiredNotice(true);
+    if (preserveOpenForm && hasDraftRef.current) {
       setLoginReauth(true);
       setLoginOpen(true);
-    } else {
-      clearSupervisorWorkspace();
-      setExpiredNotice(true);
     }
   }
 
@@ -261,20 +260,20 @@ function Catalog() {
     return result;
   }
 
+  function openSupervisorLogin() {
+    setLoginReauth(hasDraftRef.current);
+    setLoginOpen(true);
+  }
+
   function handleCloseLogin() {
-    const wasReauth = loginReauth;
     setLoginOpen(false);
     setLoginReauth(false);
-    if (wasReauth) {
-      // User cancelled reauth -> leave read-only catalog without saving.
-      supervisor.markExpired();
-      clearSupervisorWorkspace();
-      setExpiredNotice(true);
-    }
+    if (hasDraftRef.current && !supervisor.session) setExpiredNotice(true);
   }
 
   async function handleLogout() {
     if (saveLock.current) return;
+    supervisor.stopActivity();
     const ok = await supervisor.logout();
     if (ok) {
       clearSupervisorWorkspace();
@@ -450,6 +449,7 @@ function Catalog() {
   }
 
   function togglePick(items: Product[], forceChecked?: boolean) {
+    supervisor.recordActivity();
     const next = new Map(selection);
     for (const item of items) {
       const shouldAdd = forceChecked ?? !next.has(item.sku);
@@ -482,6 +482,7 @@ function Catalog() {
   }
 
   function openSingleEdit(target: Product) {
+    supervisor.recordActivity();
     if (detail.current?.open) detail.current.close();
     setEditIsBatch(false);
     setEditTargets([target]);
@@ -524,7 +525,7 @@ function Catalog() {
               session={supervisor.session}
               supervisorAvailable={supervisor.available}
               busy={saving}
-              onOpenLogin={() => { setExpiredNotice(false); setLoginReauth(false); setLoginOpen(true); }}
+              onOpenLogin={openSupervisorLogin}
               onLogout={() => void handleLogout()}
             />
 
@@ -587,15 +588,16 @@ function Catalog() {
             <div className="banner-stack">
               <div className="sup-expired-banner banner-inner" role="status">
                 <span>
-                  <strong>Tu sesión de supervisor venció.</strong> Puedes seguir consultando el catálogo normalmente.
+                  <strong>Tu sesión de supervisor venció.</strong>{' '}
+                  {hasDraftRef.current ? 'Tu borrador sigue disponible en esta pestaña.' : 'Puedes seguir consultando el catálogo.'}
                 </span>
                 <div className="sup-expired-actions">
                   <button
                     type="button"
                     className="sup-expired-relogin"
-                    onClick={() => { setExpiredNotice(false); setLoginReauth(false); setLoginOpen(true); }}
+                    onClick={openSupervisorLogin}
                   >
-                    Acceso supervisor
+                    {hasDraftRef.current ? 'Ingresar y recuperar borrador' : 'Acceso supervisor'}
                   </button>
                   <button
                     type="button"
@@ -613,7 +615,8 @@ function Catalog() {
           <main className="catalog-content">
             <div className="catalog-inner">
               {supervisor.session && (
-                <div className="sup-toolbar" role="region" aria-label="Herramientas de supervisor">
+                <div className="sup-toolbar" role="region" aria-label="Herramientas de supervisor"
+                  onClickCapture={supervisor.recordActivity} onChangeCapture={supervisor.recordActivity}>
                   <div className="sup-toolbar-actions">
                     <Button
                       type="button"
@@ -831,7 +834,7 @@ function Catalog() {
 
       {/* Batch selection floating bar */}
       {!movementsSku && supervisor.session && batchMode && (
-        <div className="sup-floating-bar" role="region" aria-label="Selección masiva">
+        <div className="sup-floating-bar" role="region" aria-label="Selección masiva" onClickCapture={supervisor.recordActivity}>
           <strong aria-live="polite">
             {selection.size === 1 ? '1 producto seleccionado' : `${selection.size} productos seleccionados`}
           </strong>
@@ -889,6 +892,8 @@ function Catalog() {
 
       {/* Supervisor Dialogs */}
       <LocationEditDialog
+        suspended={!supervisor.session || loginOpen}
+        onActivity={supervisor.recordActivity}
         products={editTargets}
         batch={editIsBatch}
         saving={saving}
@@ -899,6 +904,8 @@ function Catalog() {
       />
 
       <ExcelImportDialog
+        suspended={!supervisor.session || loginOpen}
+        onActivity={supervisor.recordActivity}
         open={excelOpen}
         saving={saving}
         reauthCounter={reauthCounter}
@@ -908,7 +915,8 @@ function Catalog() {
       />
 
       <HistoryDialog
-        open={historyOpen}
+        onActivity={supervisor.recordActivity}
+        open={historyOpen && Boolean(supervisor.session)}
         loading={historyLoading}
         error={historyError}
         validationError={historyValidationError}
@@ -936,6 +944,13 @@ function Catalog() {
         onClose={handleCloseLogin}
       />
 
+      <SessionExpiryNotice
+        warning={supervisor.warning}
+        deadline={supervisor.warningDeadline}
+        busy={supervisor.activityStatus.busy}
+        error={supervisor.activityStatus.error}
+        onContinue={supervisor.continueSession}
+      />
       <InstallSheet {...install} />
     </>
   );

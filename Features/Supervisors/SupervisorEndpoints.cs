@@ -40,6 +40,7 @@ internal static class SupervisorEndpoints
             });
         });
         group.MapPost("/login", LoginAsync).RequireRateLimiting("supervisor-login");
+        group.MapPost("/activity", ActivityAsync).RequireAuthorization("Supervisor");
         group.MapPost("/logout", LogoutAsync).RequireAuthorization("Supervisor");
     }
 
@@ -92,6 +93,30 @@ internal static class SupervisorEndpoints
         catch (DbUpdateException ex) when (ex.InnerException is SqlException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
         catch (SqlException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
         catch (InvalidOperationException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
+    }
+
+    private static async Task<IResult> ActivityAsync(HttpContext context, IAntiforgery antiforgery)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try { await antiforgery.ValidateRequestAsync(context); }
+        catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+
+        // Authentication checks the existing ticket without renewing it. Only a
+        // request that passes antiforgery validation can extend this session.
+        var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+        var evaluation = SupervisorSessionPolicy.Evaluate(context.User, clock.GetUtcNow(), isPassiveCheck: false);
+        if (!evaluation.IsValid) return Results.Unauthorized();
+
+        if (evaluation.RefreshedPrincipal is { } renewed)
+        {
+            var ticket = await context.AuthenticateAsync("SupervisorCookie");
+            if (ticket.Properties is not { } properties) return Results.Unauthorized();
+            await context.SignInAsync("SupervisorCookie", renewed, properties);
+        }
+
+        if (evaluation.IdleExpiresUtc is { } idleExpiresUtc)
+            context.Response.Headers[SupervisorSessionPolicy.IdleExpiryHeader] = idleExpiresUtc.ToString("O");
+        return Results.NoContent();
     }
 
     private static async Task<IResult> LogoutAsync(HttpContext context, IAntiforgery antiforgery)

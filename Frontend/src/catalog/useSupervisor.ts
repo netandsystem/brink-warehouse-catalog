@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSupervisorIdle } from './useSupervisorIdle';
 
 const base = '/api/supervisor';
+const idleExpiryHeader = 'X-Supervisor-Idle-Expires-At';
 
 export type SupervisorSession = {
   cedula: string;
   persistent: boolean;
   expiresAtUtc?: string | null;
+  idleExpiresAtUtc?: string | null;
   idleTimeoutMinutes?: number | null;
 };
 
@@ -24,11 +27,15 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
   const [lastCedula, setLastCedula] = useState('');
   const csrf = useRef('');
   const sessionRead = useRef(0);
+  const sessionGeneration = useRef(0);
   const sessionRef = useRef<SupervisorSession | null>(null);
   const onPassiveExpirationRef = useRef(onPassiveExpiration);
   onPassiveExpirationRef.current = onPassiveExpiration;
 
   const updateSession = useCallback((next: SupervisorSession | null) => {
+    if (sessionRef.current?.cedula !== next?.cedula || sessionRef.current?.expiresAtUtc !== next?.expiresAtUtc) {
+      sessionGeneration.current++;
+    }
     sessionRef.current = next;
     setSession(next);
     if (next?.cedula) setLastCedula(next.cedula);
@@ -59,6 +66,7 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
             cedula: data.cedula,
             persistent: Boolean(data.persistent),
             expiresAtUtc: data.expiresAtUtc ?? null,
+            idleExpiresAtUtc: response.headers.get(idleExpiryHeader),
             idleTimeoutMinutes: data.idleTimeoutMinutes ?? null
           }
         : null;
@@ -90,6 +98,7 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
   }, [loadSession]);
 
   const request = useCallback(async (path: string, options: RequestInit = {}) => {
+    const generation = sessionGeneration.current;
     const headers = new Headers(options.headers);
     headers.set('Accept', 'application/json');
     if (options.body) headers.set('Content-Type', 'application/json');
@@ -101,8 +110,14 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
       cache: 'no-store'
     });
     const expired = !options.signal?.aborted && (response.status === 401 || response.status === 403) && !['/session', '/login'].includes(path);
+    const idleExpiresAtUtc = response.headers.get(idleExpiryHeader);
+    const current = sessionRef.current;
+    if (!options.signal?.aborted && generation === sessionGeneration.current && current && !current.persistent &&
+        idleExpiresAtUtc && Date.parse(idleExpiresAtUtc) > (Date.parse(current.idleExpiresAtUtc ?? '') || 0)) {
+      updateSession({ ...current, idleExpiresAtUtc });
+    }
     return { response, expired };
-  }, []);
+  }, [updateSession]);
 
   const login = useCallback(async (cedula: string, password: string, rememberDevice: boolean): Promise<{ ok: boolean; error?: string; session?: SupervisorSession | null }> => {
     try {
@@ -155,7 +170,29 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
     updateSession(null);
   }, [updateSession]);
 
+  const expire = useCallback(() => {
+    if (!sessionRef.current) return;
+    markExpired();
+    onPassiveExpirationRef.current?.();
+  }, [markExpired]);
+
+  const sendActivity = useCallback(async (signal: AbortSignal) => {
+    const generation = sessionGeneration.current;
+    try {
+      const { response, expired } = await request('/activity', { method: 'POST', signal });
+      if (signal.aborted || generation !== sessionGeneration.current) return;
+      if (expired) expire();
+      else if (!response.ok) return 'No se pudo continuar la sesión. Vuelve a intentar.';
+    } catch {
+      if (!signal.aborted && generation === sessionGeneration.current)
+        return 'No se pudo conectar con el servidor. Vuelve a intentar.';
+    }
+  }, [expire, request]);
+
+  const idle = useSupervisorIdle(session, sendActivity, expire);
+
   return {
+    ...idle,
     session,
     checked,
     available,

@@ -106,11 +106,12 @@ internal static class SupervisorCedula
 
 internal static class SupervisorSessionPolicy
 {
-    public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
     public static readonly TimeSpan StandardAbsoluteTimeout = TimeSpan.FromHours(8);
     public static readonly TimeSpan PersistentAbsoluteTimeout = TimeSpan.FromDays(30);
     public static readonly TimeSpan ActivityRefreshInterval = TimeSpan.FromSeconds(30);
 
+    public const string IdleExpiryHeader = "X-Supervisor-Idle-Expires-At";
     public const string PersistentClaim = "session_persistent";
     public const string AbsoluteExpiryClaim = "session_abs_exp";
     public const string LastActivityClaim = "session_last_activity";
@@ -164,24 +165,28 @@ internal static class SupervisorSessionPolicy
             return SessionEvaluation.Rejected();
 
         var lastActivity = DateTimeOffset.FromUnixTimeSeconds(lastActivityUnix);
-        if (now - lastActivity > IdleTimeout)
+        if (now - lastActivity >= IdleTimeout)
             return SessionEvaluation.Rejected();
 
         if (isPassiveCheck || (now - lastActivity) < ActivityRefreshInterval)
-            return SessionEvaluation.Valid(persistent: false, absExp, refreshedPrincipal: null);
+            return SessionEvaluation.Valid(persistent: false, absExp, refreshedPrincipal: null, lastActivity.Add(IdleTimeout));
 
         var updatedClaims = principal.Claims
             .Where(c => c.Type != LastActivityClaim)
             .Append(new Claim(LastActivityClaim, now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var refreshed = new ClaimsPrincipal(new ClaimsIdentity(updatedClaims, principal.Identity.AuthenticationType));
-        return SessionEvaluation.Valid(persistent: false, absExp, refreshedPrincipal: refreshed);
+        return SessionEvaluation.Valid(persistent: false, absExp, refreshedPrincipal: refreshed,
+            DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds()).Add(IdleTimeout));
     }
 
-    internal readonly record struct SessionEvaluation(bool IsValid, bool Persistent, DateTimeOffset AbsoluteExpiresUtc, ClaimsPrincipal? RefreshedPrincipal)
+    internal readonly record struct SessionEvaluation(
+        bool IsValid, bool Persistent, DateTimeOffset AbsoluteExpiresUtc,
+        ClaimsPrincipal? RefreshedPrincipal, DateTimeOffset? IdleExpiresUtc)
     {
-        public static SessionEvaluation Rejected() => new(false, false, default, null);
-        public static SessionEvaluation Valid(bool persistent, DateTimeOffset absExp, ClaimsPrincipal? refreshedPrincipal) =>
-            new(true, persistent, absExp, refreshedPrincipal);
+        public static SessionEvaluation Rejected() => new(false, false, default, null, null);
+        public static SessionEvaluation Valid(bool persistent, DateTimeOffset absExp, ClaimsPrincipal? refreshedPrincipal,
+            DateTimeOffset? idleExpiresUtc = null) =>
+            new(true, persistent, absExp, refreshedPrincipal, idleExpiresUtc);
     }
 }
 
@@ -217,8 +222,9 @@ internal static class SupervisorAccessRegistration
 
                 var timeProvider = context.HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
                 var now = timeProvider.GetUtcNow();
-                var isPassiveCheck = HttpMethods.IsGet(context.Request.Method) &&
-                    context.Request.Path.Equals("/api/supervisor/session", StringComparison.OrdinalIgnoreCase);
+                var isPassiveCheck = (HttpMethods.IsGet(context.Request.Method) &&
+                    context.Request.Path.Equals("/api/supervisor/session", StringComparison.OrdinalIgnoreCase)) ||
+                    context.Request.Path.Equals("/api/supervisor/activity", StringComparison.OrdinalIgnoreCase);
 
                 var evaluation = SupervisorSessionPolicy.Evaluate(context.Principal, now, isPassiveCheck);
                 if (!evaluation.IsValid)
@@ -243,6 +249,9 @@ internal static class SupervisorAccessRegistration
                     }
                 }
                 catch (Exception ex) when (ex is SqlException or InvalidOperationException) { context.RejectPrincipal(); return; }
+
+                if (evaluation.IdleExpiresUtc is { } idleExpiresUtc)
+                    context.Response.Headers[SupervisorSessionPolicy.IdleExpiryHeader] = idleExpiresUtc.ToString("O");
 
                 if (evaluation.RefreshedPrincipal is not null)
                 {
