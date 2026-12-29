@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Calendar } from '@/components/ui/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { closeIcon, quantity, type Product } from './products';
 
@@ -59,6 +61,197 @@ function toDateInputValue(date: Date) {
   const mm = String(date.getMonth() + 1).padStart(2, '0');
   const dd = String(date.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
+}
+
+function parseIsoDate(value: string): Date | undefined {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return undefined;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function formatInputDate(iso: string) {
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
+}
+
+function parseUserDate(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  let year: number, month: number, day: number;
+
+  const dmy = trimmed.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  const ymd = trimmed.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/);
+  if (dmy) {
+    day = Number(dmy[1]);
+    month = Number(dmy[2]);
+    year = Number(dmy[3]);
+  } else if (ymd) {
+    year = Number(ymd[1]);
+    month = Number(ymd[2]);
+    day = Number(ymd[3]);
+  } else {
+    return null;
+  }
+
+  if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const candidate = new Date(year, month - 1, day);
+  if (
+    candidate.getFullYear() !== year ||
+    candidate.getMonth() !== month - 1 ||
+    candidate.getDate() !== day
+  ) {
+    return null;
+  }
+  return toDateInputValue(candidate);
+}
+
+function DateInputRow({
+  id,
+  label,
+  value,
+  minIso,
+  maxIso,
+  onChange
+}: {
+  id: string;
+  label: string;
+  value: string;
+  minIso?: string;
+  maxIso?: string;
+  onChange: (nextIso: string) => void;
+}) {
+  const [text, setText] = useState(() => formatInputDate(value));
+  const [open, setOpen] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+
+  useEffect(() => {
+    setText(formatInputDate(value));
+    setInvalid(false);
+  }, [value]);
+
+  const selectedDate = parseIsoDate(value);
+  const minDate = minIso ? parseIsoDate(minIso) : undefined;
+  const maxDate = maxIso ? parseIsoDate(maxIso) : undefined;
+  const disabledMatcher = minDate && maxDate
+    ? [{ before: minDate }, { after: maxDate }]
+    : minDate
+      ? { before: minDate }
+      : maxDate
+        ? { after: maxDate }
+        : undefined;
+
+  function handleTextChange(next: string) {
+    setText(next);
+    if (!next.trim()) {
+      setInvalid(false);
+      if (value) onChange('');
+      return;
+    }
+    const parsed = parseUserDate(next);
+    if (parsed !== null) {
+      setInvalid(false);
+      if (parsed !== value) onChange(parsed);
+    }
+  }
+
+  function handleBlur() {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setInvalid(false);
+      if (value) onChange('');
+      return;
+    }
+    const parsed = parseUserDate(trimmed);
+    if (parsed === null) {
+      setInvalid(true);
+    } else {
+      setInvalid(false);
+      setText(formatInputDate(parsed));
+      if (parsed !== value) onChange(parsed);
+    }
+  }
+
+  function handleSelect(day: Date | undefined) {
+    onChange(day ? toDateInputValue(day) : '');
+    setOpen(false);
+  }
+
+  return (
+    <div className={cn('movements-date-row', open && 'is-open', invalid && 'is-invalid')}>
+      <label className="movements-date-row-label" htmlFor={id}>
+        {label}
+      </label>
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        className="movements-date-row-input"
+        placeholder="dd/mm/aaaa"
+        aria-invalid={invalid || undefined}
+        value={text}
+        onChange={event => handleTextChange(event.target.value)}
+        onBlur={handleBlur}
+        onKeyDown={event => {
+          if (event.key === 'Enter') handleBlur();
+        }}
+      />
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="movements-date-cal-btn"
+            aria-label={`Abrir calendario para ${label}`}
+            title={`Elegir fecha ${label.toLowerCase()}`}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" />
+              <path d="M16 2v4M8 2v4M3 10h18" />
+            </svg>
+          </button>
+        </PopoverTrigger>
+
+        <PopoverContent className="movements-cal-popover" align="start" sideOffset={8}>
+          <div className="movements-cal-head">
+            <span className="movements-cal-summary">{label}</span>
+            {value && (
+              <button
+                type="button"
+                className="movements-rail-clear"
+                onClick={() => { onChange(''); setOpen(false); }}
+              >
+                Quitar
+              </button>
+            )}
+          </div>
+
+          <Calendar
+            mode="single"
+            selected={selectedDate}
+            defaultMonth={selectedDate ?? minDate ?? maxDate ?? new Date()}
+            disabled={disabledMatcher}
+            onSelect={handleSelect}
+          />
+
+          <div className="movements-cal-foot">
+            <button
+              type="button"
+              className="movements-cal-today"
+              onClick={() => { onChange(toDateInputValue(new Date())); setOpen(false); }}
+            >
+              Hoy
+            </button>
+            <Button
+              type="button"
+              className="sup-btn-secondary sup-btn-compact"
+              onClick={() => setOpen(false)}
+            >
+              Cerrar
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
 }
 
 function getPresetRange(daysBack: number) {
@@ -372,28 +565,20 @@ export function MovementsScreen({
                 </div>
 
                 <div className="movements-date-capsule">
-                  <label className="movements-date-row" htmlFor="movDateFrom">
-                    <span className="movements-date-row-label">Desde</span>
-                    <input
-                      id="movDateFrom"
-                      className="movements-date-row-input"
-                      type="date"
-                      max={dateTo || undefined}
-                      value={dateFrom}
-                      onChange={event => { setDateFrom(event.target.value); setPage(1); }}
-                    />
-                  </label>
-                  <label className="movements-date-row" htmlFor="movDateTo">
-                    <span className="movements-date-row-label">Hasta</span>
-                    <input
-                      id="movDateTo"
-                      className="movements-date-row-input"
-                      type="date"
-                      min={dateFrom || undefined}
-                      value={dateTo}
-                      onChange={event => { setDateTo(event.target.value); setPage(1); }}
-                    />
-                  </label>
+                  <DateInputRow
+                    id="movDateFrom"
+                    label="Desde"
+                    value={dateFrom}
+                    maxIso={dateTo || undefined}
+                    onChange={next => { setDateFrom(next); setPage(1); }}
+                  />
+                  <DateInputRow
+                    id="movDateTo"
+                    label="Hasta"
+                    value={dateTo}
+                    minIso={dateFrom || undefined}
+                    onChange={next => { setDateTo(next); setPage(1); }}
+                  />
                 </div>
 
                 <div className="movements-preset-seg" role="group" aria-label="Rangos rápidos de fecha">

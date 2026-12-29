@@ -2464,13 +2464,13 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   }
 }
 
-/* Compact Unified Date Capsule (Desde / Hasta stacked) */
+/* Compact Unified Date Capsule (separate Desde / Hasta editable inputs + individual calendars) */
 .movements-date-capsule {
   border: 1px solid var(--mov-field-edge);
   border-radius: 12px;
   background: var(--mov-field-bg);
   overflow: hidden;
-  transition: border-color 140ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .movements-date-capsule:focus-within {
@@ -2481,10 +2481,18 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 .movements-date-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  cursor: pointer;
+  padding: 5px 6px 5px 12px;
+  transition: background-color 120ms ease;
+}
+
+.movements-date-row:focus-within,
+.movements-date-row.is-open {
+  background: var(--catalog-paper);
+}
+
+.movements-date-row.is-invalid {
+  background: color-mix(in srgb, #dc2626 7%, var(--catalog-paper));
 }
 
 .movements-date-row + .movements-date-row {
@@ -2495,34 +2503,332 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   font-size: 12px;
   font-weight: 500;
   color: var(--catalog-muted);
-  width: 44px;
+  width: 42px;
   flex-shrink: 0;
+  cursor: pointer;
 }
 
 .movements-date-row-input {
   flex: 1;
   min-width: 0;
+  height: 28px;
   border: 0;
   background: transparent;
   color: var(--catalog-ink);
-  font: inherit;
-  font-size: 12.5px;
+  font-family: var(--catalog-mono);
+  font-size: 12px;
   font-weight: 500;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.movements-date-row-input::placeholder {
+  color: var(--catalog-muted);
+  opacity: 0.7;
+  font-weight: 400;
 }
 
 .movements-date-row-input:focus {
   outline: none;
 }
 
-:root[data-theme="dark"] .movements-date-row-input {
-  color-scheme: dark;
+.movements-date-row.is-invalid .movements-date-row-input {
+  color: var(--catalog-out);
+}
+
+.movements-date-cal-btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--catalog-muted);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.movements-date-cal-btn:hover,
+.movements-date-cal-btn[data-state="open"] {
+  background: var(--catalog-route-bg);
+  border-color: color-mix(in srgb, var(--catalog-route) 30%, transparent);
+  color: var(--catalog-route);
+}
+
+.movements-date-cal-btn:focus-visible {
+  outline: 2px solid #cd2117;
+  outline-offset: 1px;
+}
+
+/* ===== SHADCN/UI CALENDAR POPOVER (react-day-picker v9) ===== */
+.movements-cal-popover {
+  width: auto;
+  min-width: 284px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid var(--catalog-edge);
+  background: var(--catalog-paper);
+  color: var(--catalog-ink);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.2), 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.movements-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--catalog-edge);
+  background: var(--mov-thead-bg);
+}
+
+.movements-cal-summary {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--catalog-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.movements-cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--catalog-edge);
+  background: var(--mov-thead-bg);
+}
+
+.movements-cal-today {
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--catalog-route);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.movements-cal-today:hover {
+  background: var(--catalog-route-bg);
+}
+
+.ui-calendar {
+  padding: 12px;
+  font-family: Inter, system-ui, sans-serif;
+  user-select: none;
+}
+
+.ui-cal-months {
+  position: relative;
+}
+
+.ui-cal-month {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ui-cal-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 34px;
+}
+
+.ui-cal-dropdowns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-cal-dropdown-root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ui-cal-caption-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--catalog-edge);
+  border-radius: 6px;
+  background: var(--catalog-wash);
+  color: var(--catalog-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-transform: capitalize;
+  pointer-events: none;
+}
+
+.ui-cal-dropdown {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ui-cal-nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  pointer-events: none;
+}
+
+.ui-cal-nav-btn {
+  pointer-events: auto;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--catalog-edge);
+  border-radius: 7px;
+  background: var(--catalog-paper);
+  color: var(--catalog-muted);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.ui-cal-nav-btn:hover {
+  background: var(--catalog-wash);
+  border-color: var(--catalog-route);
+  color: var(--catalog-route);
+}
+
+.ui-cal-grid {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ui-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 36px);
+  margin-bottom: 4px;
+}
+
+.ui-cal-weekday {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--catalog-muted);
+  text-align: center;
+  text-transform: capitalize;
+  padding: 4px 0;
+}
+
+.ui-cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, 36px);
+  margin-top: 2px;
+}
+
+.ui-cal-day {
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  text-align: center;
+}
+
+.ui-cal-day-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--catalog-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.ui-cal-day-btn:hover {
+  background: var(--catalog-wash);
+}
+
+.ui-cal-day-btn:focus-visible {
+  outline: 2px solid #cd2117;
+  outline-offset: -2px;
+}
+
+.ui-cal-day.is-today .ui-cal-day-btn {
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--catalog-route);
+}
+
+.ui-cal-day.is-outside .ui-cal-day-btn {
+  color: var(--catalog-muted);
+  opacity: 0.45;
+}
+
+.ui-cal-day.is-range-middle {
+  background: var(--catalog-route-bg);
+}
+
+.ui-cal-day.is-range-middle .ui-cal-day-btn {
+  border-radius: 0;
+  color: var(--catalog-route);
+  font-weight: 600;
+}
+
+.ui-cal-day.is-range-middle .ui-cal-day-btn:hover {
+  background: color-mix(in srgb, var(--catalog-route) 14%, var(--catalog-route-bg));
+}
+
+.ui-cal-day.is-selected .ui-cal-day-btn,
+.ui-cal-day.is-range-start .ui-cal-day-btn,
+.ui-cal-day.is-range-end .ui-cal-day-btn {
+  background: var(--catalog-route);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.ui-cal-day.is-range-start {
+  background: var(--catalog-route-bg);
+  border-radius: 8px 0 0 8px;
+}
+
+.ui-cal-day.is-range-end {
+  background: var(--catalog-route-bg);
+  border-radius: 0 8px 8px 0;
+}
+
+.ui-cal-day.is-range-start.is-range-end {
+  background: transparent;
+  border-radius: 8px;
+}
+
+:root[data-theme="dark"] .ui-cal-day.is-selected .ui-cal-day-btn,
+:root[data-theme="dark"] .ui-cal-day.is-range-start .ui-cal-day-btn,
+:root[data-theme="dark"] .ui-cal-day.is-range-end .ui-cal-day-btn {
+  background: #70c1bf;
+  color: #12161a;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not([data-theme="dark"]) .movements-date-row-input {
-    color-scheme: dark;
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .ui-cal-day.is-selected .ui-cal-day-btn,
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .ui-cal-day.is-range-start .ui-cal-day-btn,
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .ui-cal-day.is-range-end .ui-cal-day-btn {
+    background: #70c1bf;
+    color: #12161a;
   }
 }
 
