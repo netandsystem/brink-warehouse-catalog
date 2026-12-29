@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
 using Xunit;
@@ -157,6 +158,118 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("SKU y al menos una columna de ubicación");
     }
 
+    [Theory]
+    [InlineData(ColorScheme.Light)]
+    [InlineData(ColorScheme.Dark)]
+    public async Task ExcelShowsProcessingSuccessAndErrors(ColorScheme colorScheme)
+    {
+        var page = await Login(new ViewportSize { Width = 390, Height = 844 }, colorScheme);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
+        var continuePreview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/supervisor/locations/preview", async route =>
+        {
+            await continuePreview.Task;
+            await route.ContinueAsync();
+        });
+        try
+        {
+            await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
+            {
+                Name = "ubicaciones.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Buffer = Workbook("A01", "B02")
+            });
+            var processing = page.GetByRole(AriaRole.Status).Filter(new() { HasText = "Revisando el archivo y sus productos" });
+            await Expect(processing).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-busy"));
+            await Expect(processing.Locator(".sup-import-spinner")).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true })).ToBeDisabledAsync();
+        }
+        finally { continuePreview.TrySetResult(); }
+
+        await Expect(page.GetByText("2 ubicaciones se actualizarán.")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true }).ClickAsync();
+        var toast = page.GetByRole(AriaRole.Region, new() { Name = "Última operación" });
+        await Expect(toast).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-import-success"));
+        await Expect(toast.GetByRole(AriaRole.Status)).ToHaveTextAsync("2 ubicaciones guardadas.");
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
+        await page.GetByText("O pegar filas desde Excel").ClickAsync();
+        await page.Locator("#supExcelPaste").FillAsync("SKU\tAlmacén");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-error"));
+    }
+
+    [Fact]
+    public async Task ImportsTenThousandProductsWithinOneMinuteAndCanUndo()
+    {
+        await using (var connection = new SqlConnection(fixture.SaintConnection))
+        {
+            await connection.OpenAsync();
+            await using var command = new SqlCommand("""
+                WITH numbers AS (
+                    SELECT TOP (10000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n
+                    FROM sys.all_objects a CROSS JOIN sys.all_objects b
+                )
+                INSERT dbo.SAPROD (CodProd, Descrip, Activo)
+                SELECT CONCAT('P', RIGHT(CONCAT('00000', n), 5)), 'Producto de rendimiento', 1 FROM numbers;
+                """, connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var page = await LoginAndOpenImport();
+        var workbook = LargeWorkbook();
+        var elapsed = Stopwatch.StartNew();
+        await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
+        {
+            Name = "10000-productos.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Buffer = workbook
+        });
+        await Expect(page.GetByText("10000 ubicaciones se actualizarán.")).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("10000 ubicaciones guardadas.")).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        elapsed.Stop();
+        Assert.True(elapsed.Elapsed < TimeSpan.FromMinutes(1), $"La importación tardó {elapsed.Elapsed.TotalSeconds:F1} segundos.");
+
+        await using var db = new WarehouseDb(fixture.LocationOptions);
+        Assert.Equal(10000, await db.Locations.CountAsync());
+        Assert.Equal(10000, await db.LocationChanges.CountAsync());
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Deshacer", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("Cambios deshechos.")).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        Assert.Equal(0, await db.Locations.CountAsync());
+        Assert.Equal(20000, await db.LocationChanges.CountAsync());
+        Console.WriteLine($"Importación de 10000 productos: {elapsed.Elapsed.TotalSeconds:F2} segundos.");
+    }
+
+    private byte[] LargeWorkbook(int count = 10000)
+    {
+        using var output = new MemoryStream();
+        using (var template = File.OpenRead(Path.Combine(root, "wwwroot", "supervisor", "Plantilla-ubicaciones.xlsx")))
+            template.CopyTo(output);
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = archive.GetEntry("xl/worksheets/sheet1.xml")!;
+            XDocument xml;
+            using (var input = entry.Open()) xml = XDocument.Load(input);
+            XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            var sheetData = xml.Descendants(ns + "sheetData").Single();
+            sheetData.RemoveNodes();
+            static XElement Cell(XNamespace ns, string reference, string value) =>
+                new(ns + "c", new XAttribute("r", reference), new XAttribute("t", "inlineStr"),
+                    new XElement(ns + "is", new XElement(ns + "t", value)));
+            sheetData.Add(new XElement(ns + "row", new XAttribute("r", 1),
+                Cell(ns, "A1", "SKU"), Cell(ns, "B1", "Almacén")));
+            for (var i = 1; i <= count; i++)
+            {
+                var row = i + 1;
+                sheetData.Add(new XElement(ns + "row", new XAttribute("r", row),
+                    Cell(ns, $"A{row}", $"P{i:00000}"), Cell(ns, $"B{row}", "1")));
+            }
+            entry.Delete();
+            using var target = archive.CreateEntry("xl/worksheets/sheet1.xml").Open();
+            xml.Save(target);
+        }
+        return output.ToArray();
+    }
+
     [Fact]
     public async Task ExplainsEmptyAndOversizedImportsSeparately()
     {
@@ -165,10 +278,13 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         var paste = page.Locator("#supExcelPaste");
         await paste.FillAsync("SKU\tAlmacén");
         await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("No se encontraron productos");
-        var oversized = "SKU\tAlmacén\n" + string.Join("\n", Enumerable.Range(1, 501).Select(i => $"SKU{i}\t1"));
-        await paste.FillAsync(oversized);
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("contiene 501 filas de datos");
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("máximo es 500");
+        await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
+        {
+            Name = "10001-productos.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Buffer = LargeWorkbook(10001)
+        });
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("contiene 10001 filas de datos");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("máximo es 10000");
     }
 
     [Fact]
@@ -284,7 +400,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await page.GetByText("O pegar filas desde Excel").ClickAsync();
         await page.Locator("#supExcelPaste").FillAsync("A01");
         await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("completa al menos un campo de ubicación");
-        await Expect(page.GetByRole(AriaRole.Alert)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("sup-form-error"));
+        await Expect(page.GetByRole(AriaRole.Alert)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-error"));
     }
 
     [Theory]
@@ -402,6 +518,14 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
     {
         if (browser is not null) await browser.CloseAsync();
         playwright?.Dispose();
+        if (!string.IsNullOrWhiteSpace(fixture.SaintConnection))
+        {
+            await using var connection = new SqlConnection(fixture.SaintConnection);
+            await connection.OpenAsync();
+            await using var command = new SqlCommand(
+                "DELETE dbo.SAPROD WHERE CodProd >= 'P00001' AND CodProd <= 'P10000';", connection);
+            await command.ExecuteNonQueryAsync();
+        }
         if (server is not null)
         {
             if (!server.HasExited) { server.Kill(entireProcessTree: true); await server.WaitForExitAsync(); }

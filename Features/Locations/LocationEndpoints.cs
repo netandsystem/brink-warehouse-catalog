@@ -130,7 +130,7 @@ internal static class LocationEndpoints
     {
         if (!await ValidateCsrf(context, antiforgery)) return Results.BadRequest();
         if (db is null) return Results.StatusCode(503);
-        if (request.Rows is null || request.Rows.Count is 0 or > 500) return Results.BadRequest(new { error = "rows debe contener de 1 a 500 registros." });
+        if (request.Rows is null || request.Rows.Count is 0 or > 10000) return Results.BadRequest(new { error = "rows debe contener de 1 a 10000 registros." });
         HashSet<string> canonical;
         Dictionary<string, ProductLocation> current;
         try
@@ -141,11 +141,12 @@ internal static class LocationEndpoints
                 .ToDictionaryAsync(x => x.Sku, StringComparer.OrdinalIgnoreCase, cancellationToken);
         }
         catch (SqlException) { return Results.StatusCode(503); }
+        var canonicalBySku = canonical.ToDictionary(sku => sku, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rows = request.Rows.Select(input =>
         {
             var submittedSku = input?.Sku?.Trim() ?? "";
-            var sku = canonical.FirstOrDefault(x => string.Equals(x, submittedSku, StringComparison.OrdinalIgnoreCase)) ?? submittedSku;
+            var sku = canonicalBySku.GetValueOrDefault(submittedSku, submittedSku);
             current.TryGetValue(sku, out var before);
             var after = MakeValues(input?.Warehouse, input?.Aisle, input?.Bin, input?.Level, out var error, request.FromExcel);
             if (request.FromExcel && after is not null) after = Merge(after, before);
@@ -161,16 +162,17 @@ internal static class LocationEndpoints
     {
         if (!await ValidateCsrf(context, antiforgery)) return Results.BadRequest();
         if (db is null) return Results.StatusCode(503);
-        if (request.Rows is null || request.Rows.Count is 0 or > 500) return Results.BadRequest(new { error = "rows debe contener de 1 a 500 registros." });
+        if (request.Rows is null || request.Rows.Count is 0 or > 10000) return Results.BadRequest(new { error = "rows debe contener de 1 a 10000 registros." });
         HashSet<string> canonical;
         try { canonical = await catalog.FindCanonicalSkusAsync(SubmittedSkus(request), cancellationToken); }
         catch (SqlException) { return Results.StatusCode(503); }
+        var canonicalBySku = canonical.ToDictionary(sku => sku, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var parsed = new List<(LocationInput Row, LocationValues? Values, byte[]? Version)>();
         foreach (var row in request.Rows)
         {
             if (row?.Sku is null || !canonical.Contains(row.Sku.Trim())) return Results.BadRequest(new { error = "SKU vacío o desconocido." });
-            var sku = canonical.First(x => string.Equals(x, row.Sku.Trim(), StringComparison.OrdinalIgnoreCase));
+            var sku = canonicalBySku[row.Sku.Trim()];
             if (!seen.Add(sku)) return Results.BadRequest(new { error = "SKU duplicado." });
             LocationValues? values;
             if (row.UndoChangeId.HasValue)

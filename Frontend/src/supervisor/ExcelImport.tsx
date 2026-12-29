@@ -26,7 +26,7 @@ export function parseLocationRows(entries: string[][], requireHeader: boolean): 
   const cell = (cells: string[], key: string, fallback: number) =>
     cells[hasHeader ? (columns.get(key) ?? -1) : fallback] ?? '';
   if (!rows.length) throw new Error('No se encontraron productos. Agrega al menos una fila de datos debajo de los encabezados.');
-  if (rows.length > 500) throw new Error(`El archivo contiene ${rows.length} filas de datos. El máximo es 500 por importación.`);
+  if (rows.length > 10000) throw new Error(`El archivo contiene ${rows.length} filas de datos. El máximo es 10000 por importación.`);
   const seen = new Set<string>();
   return rows.map(({ cells, number }) => {
     const sku = cell(cells, 'sku', 0);
@@ -95,7 +95,7 @@ export function ExcelImport({preview, save, saving}: {
     <p>Usa la primera hoja de un archivo .xlsx con SKU y al menos una columna de ubicación. Puedes ordenar las columnas como prefieras.</p>
     <table className="excel-example"><thead><tr><th>SKU</th>{fields.map(([key,label]) => <th key={key}>{label}</th>)}</tr></thead>
       <tbody><tr><td>10021</td><td>1</td><td>A</td><td>4</td><td>2</td></tr><tr><td>10032</td><td>2</td><td>B</td><td>12</td><td>1</td></tr></tbody></table>
-    <p>Almacén: 1, 2, 3 o 5; estante: A, B o C; casilla y nivel: 1 a 50. Admite hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.</p>
+    <p>Almacén: 1, 2, 3 o 5; estante: A, B o C; casilla y nivel: 1 a 50. Admite hasta 10000 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.</p>
     <a className="template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>Descargar plantilla Excel</a>
     <label>Archivo de Excel<input id="excelFile" ref={file} type="file" accept=".xlsx" disabled={saving} onChange={event => {
       if (paste.current) paste.current.value = '';

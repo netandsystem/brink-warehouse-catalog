@@ -497,6 +497,7 @@ export function ExcelImportDialog({
   const [feedback, setFeedback] = useState('');
   const [feedbackIsError, setFeedbackIsError] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [validating, setValidating] = useState(false);
   const pendingAction = useRef<'save' | null>(null);
   const pendingPreview = useRef<(() => void) | null>(null);
 
@@ -507,6 +508,8 @@ export function ExcelImportDialog({
     }
     setRows([]);
     setFeedback('');
+    setFeedbackIsError(false);
+    setValidating(false);
     setErrors([]);
     pendingAction.current = null;
     pendingPreview.current = null;
@@ -531,8 +534,11 @@ export function ExcelImportDialog({
     setErrors([]);
     pendingPreview.current = null;
     setFeedbackIsError(false);
-    setFeedback('Validando filas…');
+    setFeedback('Revisando el archivo y sus productos…');
+    setValidating(true);
     try {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      if (controller.signal.aborted) return;
       const entries = await read();
       if (controller.signal.aborted) return;
       const parsed = parseLocationRows(entries, requireHeader);
@@ -567,13 +573,15 @@ export function ExcelImportDialog({
         setFeedbackIsError(true);
         setFeedback(error instanceof Error ? error.message : 'No se pudo leer la hoja.');
       }
+    } finally {
+      if (requestRef.current === controller) setValidating(false);
     }
   }
 
   async function executeImport() {
     if (!rows.length || saving) return;
     setFeedbackIsError(false);
-    setFeedback('Guardando…');
+    setFeedback('Guardando las ubicaciones…');
     const outcome = await onSave(rows);
     if (outcome.status === 'expired') {
       pendingAction.current = 'save';
@@ -636,7 +644,7 @@ export function ExcelImportDialog({
           </tbody>
         </table>
         <p className="sup-dialog-hint">
-          Almacén: 1, 2, 3 o 5; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.
+          Almacén: 1, 2, 3 o 5; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 10000 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.
         </p>
         <a className="sup-template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>
           Descargar plantilla Excel
@@ -675,13 +683,22 @@ export function ExcelImportDialog({
                 if (fileRef.current) fileRef.current.value = '';
                 const entries = event.target.value.split(/\r?\n/).map(line => line.split('\t'));
                 if (event.target.value.trim()) void prepare(() => entries, false);
-                else { setRows([]); setErrors([]); setFeedback(''); }
+                else { requestRef.current?.abort(); setValidating(false); setRows([]); setErrors([]); setFeedback(''); }
               }}
             />
           </div>
         </details>
 
-        {feedback && <p className={feedbackIsError ? "sup-form-error" : "sup-form-status"} role={feedbackIsError ? "alert" : "status"}>{feedback}</p>}
+        {feedback && (
+          <div className={`sup-import-feedback ${feedbackIsError ? 'is-error' : validating || saving ? 'is-busy' : 'is-ready'}`} role={feedbackIsError ? 'alert' : 'status'} aria-live="polite">
+            {validating || saving ? <span className="sup-import-spinner" aria-hidden="true" /> : (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {feedbackIsError ? <><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3h.01" /></> : <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>}
+              </svg>
+            )}
+            <span>{feedback}</span>
+          </div>
+        )}
         {!!errors.length && (
           <ul className="sup-excel-errors">
             {errors.map((err, index) => <li key={index}>{err}</li>)}
@@ -692,7 +709,7 @@ export function ExcelImportDialog({
           <Button type="button" className="sup-btn-secondary" disabled={saving} onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="button" className="sup-btn-primary" disabled={saving || !rows.length} onClick={() => void executeImport()}>
+          <Button type="button" className="sup-btn-primary" disabled={saving || validating || !rows.length} onClick={() => void executeImport()}>
             {saving ? 'Importando…' : 'Importar'}
           </Button>
         </div>

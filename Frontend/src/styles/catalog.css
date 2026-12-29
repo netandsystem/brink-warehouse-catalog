@@ -1048,6 +1048,17 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   border: 1px solid var(--catalog-edge);
 }
 
+.sup-toast.is-import-success {
+  border-color: color-mix(in srgb, #16805a 45%, var(--catalog-edge));
+}
+
+.sup-toast-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: #16805a;
+}
+
 .sup-toast-actions {
   display: inline-flex;
   align-items: center;
@@ -1252,6 +1263,50 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   font-size: 12.5px;
   font-weight: 500;
   color: var(--catalog-muted);
+}
+
+.sup-import-feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--catalog-edge);
+  border-radius: 10px;
+  background: var(--catalog-wash);
+  color: var(--catalog-ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.sup-import-feedback svg,
+.sup-import-spinner {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.sup-import-feedback.is-error {
+  color: var(--catalog-out);
+  border-color: color-mix(in srgb, var(--catalog-out) 45%, var(--catalog-edge));
+}
+
+.sup-import-feedback.is-ready svg {
+  color: #16805a;
+}
+
+.sup-import-spinner {
+  border: 2px solid var(--catalog-edge);
+  border-top-color: var(--catalog-route);
+  border-radius: 50%;
+  animation: sup-import-spin 800ms linear infinite;
+}
+
+@keyframes sup-import-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sup-import-spinner { animation: none; }
 }
 
 .sup-dialog-actions {
