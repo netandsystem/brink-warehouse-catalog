@@ -2556,7 +2556,14 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   padding: 10px 12px 2px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+}
+
+.movements-cal-input-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--catalog-muted);
+  padding-left: 2px;
 }
 
 .movements-cal-input-wrap {
@@ -2881,6 +2888,16 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
 .ui-cal-day.is-outside .ui-cal-day-btn {
   color: var(--catalog-muted);
   opacity: 0.45;
+}
+
+.ui-cal-day.is-disabled .ui-cal-day-btn {
+  color: var(--catalog-muted);
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.ui-cal-day.is-disabled .ui-cal-day-btn:hover {
+  background: transparent;
 }
 
 .ui-cal-day.is-range-middle {

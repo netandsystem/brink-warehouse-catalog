@@ -143,6 +143,10 @@ function validateUserDate(
   }
 
   const iso = toDateInputValue(candidate);
+  const todayIso = toDateInputValue(new Date());
+  if (iso > todayIso) {
+    return { status: 'out_of_range', error: 'No puede ser mayor que hoy' };
+  }
   if (bounds?.maxIso && iso > bounds.maxIso) {
     return { status: 'out_of_range', error: `No puede ser mayor que Hasta (${formatInputDate(bounds.maxIso)})` };
   }
@@ -184,9 +188,12 @@ function DateInputRow({
   const [errorMessage, setErrorMessage] = useState('');
 
   const selectedDate = parseIsoDate(value);
+  const todayDate = new Date();
+  todayDate.setHours(0, 0, 0, 0);
   const minDate = minIso ? parseIsoDate(minIso) : undefined;
-  const maxDate = maxIso ? parseIsoDate(maxIso) : undefined;
-  const [viewMonth, setViewMonth] = useState<Date>(() => selectedDate ?? minDate ?? maxDate ?? new Date());
+  const rawMaxDate = maxIso ? parseIsoDate(maxIso) : undefined;
+  const effectiveMaxDate = rawMaxDate && rawMaxDate < todayDate ? rawMaxDate : todayDate;
+  const [viewMonth, setViewMonth] = useState<Date>(() => selectedDate ?? minDate ?? effectiveMaxDate);
 
   useEffect(() => {
     setText(formatInputDate(value));
@@ -195,20 +202,16 @@ function DateInputRow({
     if (parsed) setViewMonth(parsed);
   }, [value]);
 
-  const disabledMatcher = minDate && maxDate
-    ? [{ before: minDate }, { after: maxDate }]
-    : minDate
-      ? { before: minDate }
-      : maxDate
-        ? { after: maxDate }
-        : undefined;
+  const disabledMatcher = minDate
+    ? [{ before: minDate }, { after: effectiveMaxDate }]
+    : { after: effectiveMaxDate };
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
     if (nextOpen) {
       setText(formatInputDate(value));
       setErrorMessage('');
-      setViewMonth(selectedDate ?? minDate ?? maxDate ?? new Date());
+      setViewMonth(selectedDate ?? minDate ?? effectiveMaxDate);
     }
   }
 
@@ -296,6 +299,9 @@ function DateInputRow({
         </div>
 
         <div className="movements-cal-input-box">
+          <label className="movements-cal-input-label" htmlFor={id}>
+            Escribir fecha
+          </label>
           <div className={cn('movements-cal-input-wrap', Boolean(errorMessage) && 'is-invalid')}>
             <svg className="movements-cal-input-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 20h9" />
@@ -348,6 +354,7 @@ function DateInputRow({
           selected={selectedDate}
           month={viewMonth}
           onMonthChange={setViewMonth}
+          endMonth={todayDate}
           disabled={disabledMatcher}
           onSelect={handleSelect}
         />
