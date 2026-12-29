@@ -74,25 +74,39 @@ function formatInputDate(iso: string) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
 }
 
-function sanitizeDateInput(raw: string): string {
+function maskDateInput(raw: string, prevValue: string): string {
+  const isDeleting = raw.length < prevValue.length;
   const normalized = raw
     .replace(/[\s\-]+/g, '/')
-    .replace(/[^\d/]/g, '')
-    .replace(/\/{2,}/g, '/')
-    .replace(/^\/+/, '');
+    .replace(/[^\d/]/g, '');
 
-  let slashCount = 0;
-  let result = '';
-  for (const ch of normalized) {
-    if (ch === '/') {
-      if (slashCount >= 2) continue;
-      slashCount += 1;
-    }
-    result += ch;
-    if (result.length >= 10) break;
+  // When deleting, just clean stray duplicate/leading slashes without re-inserting slashes
+  if (isDeleting) {
+    return normalized.replace(/\/{2,}/g, '/').replace(/^\/+/, '').slice(0, 10);
   }
-  return result;
+
+  // Handle explicit separator after 1-digit day or month (e.g. "5/" -> "05/", "05/3/" -> "05/03/")
+  if (normalized.endsWith('/')) {
+    const parts = normalized.split('/');
+    if (parts.length === 2 && parts[0].length === 1) {
+      return `0${parts[0]}/`;
+    }
+    if (parts.length === 3 && parts[0].length === 2 && parts[1].length === 1) {
+      return `${parts[0]}/0${parts[1]}/`;
+    }
+  }
+
+  // Otherwise extract up to 8 digits and auto-format as dd/mm/aaaa
+  const digits = normalized.replace(/\D/g, '').slice(0, 8);
+  if (digits.length === 0) return '';
+  if (digits.length < 2) return digits;
+  if (digits.length === 2) return `${digits}/`;
+  if (digits.length < 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  if (digits.length === 4) return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
+
+const DATE_MASK_TEMPLATE = 'dd/mm/aaaa';
 
 type DateValidationResult =
   | { status: 'empty' }
@@ -199,7 +213,7 @@ function DateInputRow({
   }
 
   function handleTextChange(raw: string) {
-    const clean = sanitizeDateInput(raw);
+    const clean = maskDateInput(raw, text);
     setText(clean);
 
     const check = validateUserDate(clean, { minIso, maxIso });
@@ -287,25 +301,30 @@ function DateInputRow({
               <path d="M12 20h9" />
               <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
             </svg>
-            <input
-              id={id}
-              type="text"
-              inputMode="numeric"
-              maxLength={10}
-              className="movements-cal-text-input"
-              placeholder="Escribir fecha (dd/mm/aaaa)"
-              aria-label={`Escribir fecha ${label.toLowerCase()} en formato día, mes y año`}
-              aria-invalid={Boolean(errorMessage) || undefined}
-              value={text}
-              onChange={event => handleTextChange(event.target.value)}
-              onBlur={() => commitText(false)}
-              onKeyDown={event => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  commitText(true);
-                }
-              }}
-            />
+            <div className="movements-cal-input-stage">
+              <span className="movements-cal-mask" aria-hidden="true">
+                <span className="movements-cal-mask-typed">{text}</span>
+                <span className="movements-cal-mask-tail">{DATE_MASK_TEMPLATE.slice(text.length)}</span>
+              </span>
+              <input
+                id={id}
+                type="text"
+                inputMode="numeric"
+                maxLength={10}
+                className="movements-cal-text-input"
+                aria-label={`Escribir fecha ${label.toLowerCase()} en formato día, mes y año`}
+                aria-invalid={Boolean(errorMessage) || undefined}
+                value={text}
+                onChange={event => handleTextChange(event.target.value)}
+                onBlur={() => commitText(false)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    commitText(true);
+                  }
+                }}
+              />
+            </div>
             {text && (
               <button
                 type="button"

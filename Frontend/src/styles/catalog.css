@@ -2587,23 +2587,54 @@ html:has(.modal-card[open], .fullscreen-image[open]) { overflow: hidden; }
   flex-shrink: 0;
 }
 
-.movements-cal-text-input {
+.movements-cal-input-stage {
+  position: relative;
   flex: 1;
   min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--catalog-ink);
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.movements-cal-mask,
+.movements-cal-text-input {
+  width: 100%;
   font-family: var(--catalog-mono);
   font-size: 12.5px;
   font-weight: 500;
+  letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
 }
 
-.movements-cal-text-input::placeholder {
-  font-family: Inter, system-ui, sans-serif;
+.movements-cal-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  white-space: pre;
+  overflow: hidden;
+}
+
+.movements-cal-mask-typed {
+  visibility: hidden;
+}
+
+.movements-cal-mask-tail {
   color: var(--catalog-muted);
+  opacity: 0.58;
   font-weight: 400;
-  font-size: 12px;
+}
+
+.movements-cal-text-input {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--catalog-ink);
 }
 
 .movements-cal-text-input:focus {
