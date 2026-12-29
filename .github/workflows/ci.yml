@@ -18,26 +18,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - name: Iniciar SQL Server de prueba
-        run: |
-          docker run -d --name warehouse-test-sql -p 127.0.0.1:14333:1433 \
-            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e 'MSSQL_SA_PASSWORD=FixtureOnly9!Warehouse' \
-            mcr.microsoft.com/mssql/server:2022-latest
-          for attempt in $(seq 1 60); do
-            if docker exec warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'FixtureOnly9!Warehouse' -C -Q 'SELECT 1' -b >/dev/null 2>&1; then exit 0; fi
-            sleep 2
-          done
-          docker logs warehouse-test-sql
-          exit 1
-      - name: Preparar bases aisladas
-        run: |
-          docker exec warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'FixtureOnly9!Warehouse' -C -Q 'CREATE DATABASE WarehouseFixture' -b
-          docker exec -i warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -d WarehouseFixture -U sa -P 'FixtureOnly9!Warehouse' -C -b < tests/Brink.WarehouseCatalog.Tests/Fixtures/saint-fixture.sql
-          docker exec warehouse-test-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'FixtureOnly9!Warehouse' -C -Q 'CREATE DATABASE WarehouseLocationsFixture' -b
       - name: Ejecutar pruebas
-        env:
-          WAREHOUSE_TEST_LOCATIONS_CONNECTION: "Server=127.0.0.1,14333;Database=WarehouseLocationsFixture;User ID=sa;Password=FixtureOnly9!Warehouse;Encrypt=True;TrustServerCertificate=True"
-          WAREHOUSE_TEST_SAINT_CONNECTION: "Server=127.0.0.1,14333;Database=WarehouseFixture;User ID=sa;Password=FixtureOnly9!Warehouse;Encrypt=True;TrustServerCertificate=True"
         run: dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj --configuration Release --nologo
       - name: Construir imagen
         run: docker build -t warehouse-catalog:ci .

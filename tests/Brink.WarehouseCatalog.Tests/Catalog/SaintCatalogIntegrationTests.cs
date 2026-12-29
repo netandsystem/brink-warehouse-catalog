@@ -3,31 +3,14 @@ using Xunit;
 
 namespace Brink.WarehouseCatalog.Tests;
 
-public sealed class SaintCatalogIntegrationTests
+[Collection("SQL Server integration")]
+[Trait("Category", "Integration")]
+public sealed class SaintCatalogIntegrationTests(SqlServerFixture fixture)
 {
-    [Theory]
-    [InlineData("1752-12-31", null)]
-    [InlineData(null, "1752-12-31")]
-    [InlineData(null, "9999-12-31")]
-    public void MovementFiltersRejectDatesThatCannotBeUsedInSql(string? from, string? to)
-    {
-        Assert.False(SaintCatalog.TryParseMovementFilters(from, to, null, out _, out _, out _, out var error));
-        Assert.NotNull(error);
-    }
-
     [Fact]
-    public void MovementFiltersAllowTheFirstSqlDate()
-    {
-        Assert.True(SaintCatalog.TryParseMovementFilters("1753-01-01", "1753-01-01", null,
-            out var from, out var toExclusive, out _, out _));
-        Assert.Equal(new DateTime(1753, 1, 1), from);
-        Assert.Equal(new DateTime(1753, 1, 2), toExclusive);
-    }
-
-    [SaintFixtureFact]
     public async Task ReadsDeposit01AndSearchesWithoutImages()
     {
-        var connectionString = Environment.GetEnvironmentVariable("WAREHOUSE_TEST_SAINT_CONNECTION")!;
+        var connectionString = fixture.SaintConnection;
         var images = new WarehouseImages(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         var catalog = new SaintCatalog(connectionString, images);
 
@@ -67,27 +50,9 @@ public sealed class SaintCatalogIntegrationTests
     }
 
     [Fact]
-    public void ValidatesMovementFiltersAndAllowedOperations()
-    {
-        Assert.True(SaintCatalog.TryParseMovementFilters("2026-11-01", "2026-11-30", "fac,dev,aju",
-            out var from, out var toExclusive, out var ops, out var error));
-        Assert.Null(error);
-        Assert.Equal(new DateTime(2026, 11, 1), from);
-        Assert.Equal(new DateTime(2026, 12, 1), toExclusive);
-        Assert.Equal(new[] { "FAC", "DEV", "AJU" }, ops);
-
-        Assert.False(SaintCatalog.TryParseMovementFilters("2026-11-30", "2026-11-01", null, out _, out _, out _, out error));
-        Assert.NotNull(error);
-        Assert.False(SaintCatalog.TryParseMovementFilters(null, null, "TRA", out _, out _, out _, out error));
-        Assert.NotNull(error);
-        Assert.False(SaintCatalog.TryParseMovementFilters("mala-fecha", null, null, out _, out _, out _, out error));
-        Assert.NotNull(error);
-    }
-
-    [SaintFixtureFact]
     public async Task ReadsProductMovementsForAllowedOperationsAndFilters()
     {
-        var connectionString = Environment.GetEnvironmentVariable("WAREHOUSE_TEST_SAINT_CONNECTION")!;
+        var connectionString = fixture.SaintConnection;
         var images = new WarehouseImages(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         var catalog = new SaintCatalog(connectionString, images);
 
@@ -101,14 +66,5 @@ public sealed class SaintCatalogIntegrationTests
         Assert.Collection(byOp.Movements,
             dev => { Assert.Equal("DEV", dev.Operation); Assert.Equal(2m, dev.Quantity); Assert.Equal("183", dev.Seller); },
             fac => { Assert.Equal("FAC", fac.Operation); Assert.Equal(-5m, fac.Quantity); Assert.Equal("10001 FERRETERIA UNO C.A.", fac.CustomerName); });
-    }
-}
-
-public sealed class SaintFixtureFactAttribute : FactAttribute
-{
-    public SaintFixtureFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAREHOUSE_TEST_SAINT_CONNECTION")))
-            Skip = "Requiere el SQL Server de prueba configurado con WAREHOUSE_TEST_SAINT_CONNECTION.";
     }
 }

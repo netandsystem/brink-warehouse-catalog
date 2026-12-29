@@ -94,9 +94,9 @@ INSERT dbo.SAITEMFAC VALUES
     ('A', '00001001', 1, 'A01', 'Llave de prueba', '01', '183', 5),
     ('B', '00002001', 1, 'A01', 'Llave de prueba', '01', '183', 2),
     ('C', '00003001', 1, 'A01', 'Llave de prueba', '01', '183', 9);
-INSERT dbo.SACOMP VALUES
-    ('H', 'COMP-1', '2026-11-18', 'P01', 'PROVEEDOR CENTRAL', NULL),
-    ('I', 'DEVC-1', '2026-11-19', 'P01', 'PROVEEDOR CENTRAL', NULL);
+INSERT dbo.SACOMP (TipoCom, NumeroD, FechaE, CodProv, Descrip) VALUES
+    ('H', 'COMP-1', '2026-11-18', 'P01', 'PROVEEDOR CENTRAL'),
+    ('I', 'DEVC-1', '2026-11-19', 'P01', 'PROVEEDOR CENTRAL');
 INSERT dbo.SAITEMCOM VALUES
     ('H', 'COMP-1', 1, 'A01', 'Llave de prueba', '01', 20),
     ('I', 'DEVC-1', 1, 'A01', 'Llave de prueba', '01', 3);

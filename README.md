@@ -140,7 +140,6 @@ Docker compila el frontend y publica los archivos dentro de la misma imagen de A
 | --- | --- | --- | --- |
 | `BRINK_WAREHOUSE_IMAGES_DIR` | Sí (en `compose.images-test.yml`) | — | Ruta absoluta en el host de la carpeta temporal montada en `/warehouse-images`. |
 | `BRINK_WORKFLOWS_TEST_IMAGE` | No | `brink-workflows:codex-warehouse-smoke` | Imagen usada por el servicio `check` en `compose.images-test.yml`. |
-| `WAREHOUSE_TEST_SAINT_CONNECTION` | No | — | Cadena de conexión a una base SQL Server aislada preparada con `saint-fixture.sql`; si no se define, la prueba de integración se omite. |
 
 ### Contraseña para pruebas
 
@@ -157,7 +156,15 @@ Construye la imagen de `brink-workflows` con la etiqueta `brink-workflows:codex-
 
 ## Pruebas automatizadas
 
-Ejecuta `dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj`. Las pruebas de imágenes no requieren servicios externos. La prueba de integración de Saint se omite salvo que se configure `WAREHOUSE_TEST_SAINT_CONNECTION` apuntando a una base de datos aislada preparada con `tests/Brink.WarehouseCatalog.Tests/Fixtures/saint-fixture.sql`. El fixture crea tablas y datos de prueba y debe ejecutarse únicamente en una base vacía destinada a pruebas.
+Con Docker en modo de contenedores Linux, ejecuta:
+
+```powershell
+dotnet test tests/Brink.WarehouseCatalog.Tests/Brink.WarehouseCatalog.Tests.csproj
+```
+
+Testcontainers inicia un SQL Server 2022 temporal compartido por las pruebas de integración, carga los datos ficticios de Saint desde `Fixtures/saint-fixture.sql` y aplica las migraciones EF Core en una base de ubicaciones separada. Al terminar elimina el contenedor. Las pruebas usan las conexiones del contenedor y funcionan sin cadenas de conexión en `appsettings.Development.json`.
+
+Para ejecutar solo las pruebas sin Docker, agrega `--filter "Category!=Integration"`. Para ejecutar solo las pruebas con SQL Server, agrega `--filter "Category=Integration"`.
 
 ## Observabilidad
 
