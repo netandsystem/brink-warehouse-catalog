@@ -14,6 +14,24 @@ namespace Brink.WarehouseCatalog.Tests;
  */
 public sealed class SupervisorAccessTests
 {
+    [Fact]
+    public void EnrollmentExpiresAtOneCalendarMonthAndManualClosureStopsItEarly()
+    {
+        var now = new DateTimeOffset(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
+        var settings = new SupervisorSettings { PasswordHash = "test-hash" };
+        Assert.False(SupervisorAccess.IsEnrollmentOpen(settings, now));
+
+        settings.EnrollmentActivatedAtUtc = now.AddMonths(-1);
+        Assert.True(SupervisorAccess.IsEnrollmentOpen(settings, now.AddTicks(-1)));
+        settings.PasswordHash = "replaced-test-hash";
+        settings.SecurityVersion++;
+        Assert.False(SupervisorAccess.IsEnrollmentOpen(settings, now));
+
+        settings.EnrollmentActivatedAtUtc = now.AddDays(-1);
+        settings.EnrollmentClosedAtUtc = now;
+        Assert.False(SupervisorAccess.IsEnrollmentOpen(settings, now));
+    }
+
     // Objetivo: permitir ambas cookies por HTTP solo en el modo temporal de LAN.
     [Theory]
     [InlineData(false, CookieSecurePolicy.Always)]

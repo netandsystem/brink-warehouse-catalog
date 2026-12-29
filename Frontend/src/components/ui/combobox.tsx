@@ -18,6 +18,7 @@ type ComboboxProps = {
   searchPlaceholder?: string;
   emptyText?: string;
   disabled?: boolean;
+  invalid?: boolean;
   allowClear?: boolean;
   inputMode?: 'text' | 'numeric';
   autoFocus?: boolean;
@@ -34,6 +35,7 @@ export function Combobox({
   searchPlaceholder = 'Buscar…',
   emptyText = 'Sin resultados',
   disabled = false,
+  invalid = false,
   allowClear = true,
   inputMode = 'text',
   autoFocus = false,
@@ -115,6 +117,7 @@ export function Combobox({
           aria-expanded={open}
           aria-controls={listId}
           aria-label={label}
+          aria-invalid={invalid || undefined}
           disabled={disabled}
           autoFocus={autoFocus}
           className={cn('ui-combobox-trigger', !selectedOption && 'is-placeholder')}

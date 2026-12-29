@@ -82,6 +82,7 @@ function Catalog() {
 
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [importSuccess, setImportSuccess] = useState(false);
   const [undoRows, setUndoRows] = useState<LocationInput[]>([]);
   const [toolbarError, setToolbarError] = useState('');
 
@@ -254,6 +255,7 @@ function Catalog() {
         setReauthCounter(value => value + 1);
       } else if (wasReauth) {
         clearSupervisorWorkspace();
+        setImportSuccess(false);
         setNotice('Iniciaste sesión con otra cédula. Los cambios pendientes no se guardaron.');
       }
     }
@@ -278,6 +280,7 @@ function Catalog() {
     if (ok) {
       clearSupervisorWorkspace();
       setExpiredNotice(false);
+      setImportSuccess(false);
       setNotice('Sesión de supervisor cerrada.');
     } else {
       setToolbarError('No se pudo cerrar la sesión. Vuelve a intentar.');
@@ -287,6 +290,7 @@ function Catalog() {
   async function applyLocations(rows: LocationInput[], reversing = false, fromExcel = false): Promise<SaveOutcome> {
     if (saveLock.current) return { status: 'error', error: 'Ya hay una operación en curso.' };
     saveLock.current = true;
+    setImportSuccess(false);
     setSaving(true);
     try {
       const { response, expired } = await supervisor.request('/locations/apply', {
@@ -320,6 +324,7 @@ function Catalog() {
       const count = Number(payload.successCount ?? 0);
       const nextUndo: LocationInput[] = reversing ? [] : (payload.undoRows ?? []);
       if (count) setUndoRows(nextUndo);
+      setImportSuccess(fromExcel && count > 0);
       setNotice(
         reversing
           ? 'Cambios deshechos.'
@@ -865,7 +870,8 @@ function Catalog() {
 
         {/* Save notice + Undo toast */}
         {notice && (
-          <div className="sup-toast" role="region" aria-label="Última operación">
+          <div className={`sup-toast ${importSuccess ? 'is-import-success' : ''}`} role="region" aria-label="Última operación">
+            {importSuccess && <svg className="sup-toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></svg>}
             <span role="status">{notice}</span>
             <div className="sup-toast-actions">
               {!!undoRows.length && supervisor.session && (
@@ -874,6 +880,7 @@ function Catalog() {
                   className="sup-btn-secondary"
                   disabled={saving}
                   onClick={async () => {
+                    setImportSuccess(false);
                     setNotice('Deshaciendo…');
                     const outcome = await applyLocations(undoRows, true);
                     if (outcome.status === 'conflict' || outcome.status === 'error') {

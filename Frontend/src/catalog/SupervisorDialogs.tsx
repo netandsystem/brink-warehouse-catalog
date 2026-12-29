@@ -3,8 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker, toDateInputValue } from '@/components/ui/date-picker';
-import { buildLocationRows, fields, formatLocation, hasLocation, locationOptions, type Location, type LocationInput } from '@/lib/location';
-import { parseLocationRows } from '@/supervisor/ExcelImport';
+import { buildLocationRows, fields, formatLocation, hasLocation, locationOptions, type Location, type LocationInput, type LocationKey } from '@/lib/location';
+import { parseLocationRows } from '@/supervisor/parseLocationRows';
 import { readLocationWorkbook } from '@/supervisor/workbook';
 import { closeIcon, type Product } from './products';
 
@@ -205,6 +205,8 @@ export function LocationEditDialog({
   const [initialValues, setInitialValues] = useState<Location>({});
   const [latestLocations, setLatestLocations] = useState(new Map<string, Product['location'] | null>());
   const [feedback, setFeedback] = useState('');
+  const [feedbackIsError, setFeedbackIsError] = useState(false);
+  const [invalidFields, setInvalidFields] = useState<LocationKey[]>([]);
   const [noChangesTip, setNoChangesTip] = useState(false);
   const noChangesTimer = useRef<number | undefined>(undefined);
   const [conflictInfo, setConflictInfo] = useState<{
@@ -239,6 +241,8 @@ export function LocationEditDialog({
     setInitialValues(initial);
     setLatestLocations(new Map());
     setFeedback('');
+    setFeedbackIsError(false);
+    setInvalidFields([]);
     setNoChangesTip(false);
     window.clearTimeout(noChangesTimer.current);
     setConflictInfo(null);
@@ -265,8 +269,11 @@ export function LocationEditDialog({
     const built = buildLocationRows(targets, values, batch);
     if (built.error || !built.rows) {
       setFeedback(built.error ?? 'Revisa los valores ingresados.');
+      setFeedbackIsError(true);
+      setInvalidFields(built.invalidFields ?? []);
       return;
     }
+    setFeedbackIsError(false);
     setFeedback('Guardando…');
     setConflictInfo(null);
     const outcome = await onSave(built.rows);
@@ -279,6 +286,7 @@ export function LocationEditDialog({
       setFeedback('');
       const latest = await onFetchLatest(products.map(p => p.sku));
       if (!products.every(product => latest.has(product.sku))) {
+        setFeedbackIsError(true);
         setFeedback('No se pudo consultar la ubicación vigente. Tus valores se conservaron. Vuelve a intentar.');
         return;
       }
@@ -291,6 +299,7 @@ export function LocationEditDialog({
       return;
     }
     if (outcome.status === 'error') {
+      setFeedbackIsError(true);
       setFeedback(outcome.error);
       return;
     }
@@ -321,6 +330,8 @@ export function LocationEditDialog({
       setInitialValues(synced);
     }
     setConflictInfo(null);
+    setFeedbackIsError(false);
+    setInvalidFields([]);
     setFeedback('Ubicación vigente cargada. Puedes editar y guardar.');
   }
 
@@ -398,6 +409,7 @@ export function LocationEditDialog({
                 label={label}
                 value={values[key] ?? ''}
                 options={locationOptions[key]}
+                invalid={invalidFields.includes(key)}
                 placeholder="Seleccionar…"
                 searchPlaceholder={`Buscar ${label.toLowerCase()}…`}
                 inputMode={key === 'aisle' ? 'text' : 'numeric'}
@@ -406,6 +418,7 @@ export function LocationEditDialog({
                 portalContainer={dialogEl}
                 onChange={next => {
                   setValues(current => ({ ...current, [key]: next }));
+                  setInvalidFields(current => current.filter(field => field !== key));
                   setNoChangesTip(false);
                 }}
               />
@@ -413,7 +426,7 @@ export function LocationEditDialog({
           ))}
         </div>
 
-        {feedback && <p className="sup-form-status" role="status">{feedback}</p>}
+        {feedback && <p className={feedbackIsError ? "sup-form-error" : "sup-form-status"} role={feedbackIsError ? "alert" : "status"}>{feedback}</p>}
 
         <div className="sup-dialog-actions is-split">
           {!batch ? (
@@ -455,7 +468,7 @@ export function LocationEditDialog({
   );
 }
 
-type PreviewRow = { sku: string; after?: Location | null; expectedVersion?: string; changed: boolean; error?: string };
+type PreviewRow = { sku: string; after?: Location | null; expectedVersion?: string; changed: boolean; error?: string; errorCode?: string };
 
 export function ExcelImportDialog({
   open,
@@ -482,7 +495,10 @@ export function ExcelImportDialog({
   const pasteRef = useRef<HTMLTextAreaElement>(null);
   const [rows, setRows] = useState<LocationInput[]>([]);
   const [feedback, setFeedback] = useState('');
+  const [feedbackIsError, setFeedbackIsError] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [unknownSkus, setUnknownSkus] = useState<string[]>([]);
+  const [validating, setValidating] = useState(false);
   const pendingAction = useRef<'save' | null>(null);
   const pendingPreview = useRef<(() => void) | null>(null);
 
@@ -493,7 +509,10 @@ export function ExcelImportDialog({
     }
     setRows([]);
     setFeedback('');
+    setFeedbackIsError(false);
+    setValidating(false);
     setErrors([]);
+    setUnknownSkus([]);
     pendingAction.current = null;
     pendingPreview.current = null;
     if (fileRef.current) fileRef.current.value = '';
@@ -515,9 +534,14 @@ export function ExcelImportDialog({
     requestRef.current = controller;
     setRows([]);
     setErrors([]);
+    setUnknownSkus([]);
     pendingPreview.current = null;
-    setFeedback('Validando filas…');
+    setFeedbackIsError(false);
+    setFeedback('Revisando el archivo y sus productos…');
+    setValidating(true);
     try {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      if (controller.signal.aborted) return;
       const entries = await read();
       if (controller.signal.aborted) return;
       const parsed = parseLocationRows(entries, requireHeader);
@@ -531,31 +555,38 @@ export function ExcelImportDialog({
       if (!response.ok) throw new Error('No se pudieron validar los SKU. Vuelve a intentar.');
       const { rows: result }: { rows: PreviewRow[] } = await response.json();
       if (controller.signal.aborted) return;
-      const invalid = result.filter(row => row.error);
+      const missing = result.filter(row => row.errorCode === 'unknown_sku');
+      const invalid = result.filter(row => row.error && row.errorCode !== 'unknown_sku');
+      setUnknownSkus([...new Map(missing.map(row => [row.sku.toUpperCase(), row.sku])).values()]);
       if (invalid.length) {
         setErrors(invalid.map(row => `SKU ${row.sku} — ${row.error}`));
+        setFeedbackIsError(true);
         setFeedback('Corrige las filas indicadas y vuelve a cargarlas.');
         return;
       }
       const changes = result
-        .filter(row => row.changed)
+        .filter(row => !row.error && row.changed)
         .map(row => ({ sku: row.sku, ...row.after, expectedVersion: row.expectedVersion ?? null }));
       setRows(changes);
       setFeedback(
         changes.length
           ? `${changes.length} ${changes.length === 1 ? 'ubicación se actualizará' : 'ubicaciones se actualizarán'}.`
-          : 'El archivo no contiene cambios.'
+          : missing.length === result.length ? 'Ningún SKU del archivo se encuentra en el catálogo.' : 'El archivo no contiene cambios.'
       );
     } catch (error) {
       if (!controller.signal.aborted) {
+        setFeedbackIsError(true);
         setFeedback(error instanceof Error ? error.message : 'No se pudo leer la hoja.');
       }
+    } finally {
+      if (requestRef.current === controller) setValidating(false);
     }
   }
 
   async function executeImport() {
     if (!rows.length || saving) return;
-    setFeedback('Guardando…');
+    setFeedbackIsError(false);
+    setFeedback('Guardando las ubicaciones…');
     const outcome = await onSave(rows);
     if (outcome.status === 'expired') {
       pendingAction.current = 'save';
@@ -563,10 +594,12 @@ export function ExcelImportDialog({
       return;
     }
     if (outcome.status === 'conflict') {
+      setFeedbackIsError(true);
       setFeedback('Al menos una ubicación cambió en el servidor. Vuelve a cargar el archivo para actualizar las versiones.');
       return;
     }
     if (outcome.status === 'error') {
+      setFeedbackIsError(true);
       setFeedback(outcome.error);
     }
   }
@@ -601,7 +634,7 @@ export function ExcelImportDialog({
 
       <div className="sup-dialog-body" onClickCapture={onActivity} onChangeCapture={onActivity}>
         <p className="sup-dialog-intro">
-          Usa la primera hoja de un archivo <code>.xlsx</code> con una fila por producto y estos encabezados:
+          Usa la primera hoja de un archivo <code>.xlsx</code> con SKU y al menos una columna de ubicación. Puedes ordenar las columnas como prefieras.
         </p>
         <table className="sup-excel-example">
           <thead>
@@ -616,7 +649,7 @@ export function ExcelImportDialog({
           </tbody>
         </table>
         <p className="sup-dialog-hint">
-          Almacén: 1, 2, 3 o 5; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 500 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.
+          Almacén: 1, 2, 3 o 5; estante: A, B o C; casilla y nivel: 1 a 50. Hasta 10000 SKU sin repetir. Completa al menos un campo de ubicación por SKU. Los campos vacíos conservan su valor actual.
         </p>
         <a className="sup-template-link" href="/supervisor/Plantilla-ubicaciones.xlsx" download>
           Descargar plantilla Excel
@@ -649,19 +682,37 @@ export function ExcelImportDialog({
               className="sup-textarea"
               rows={4}
               spellCheck={false}
-              placeholder="Pega las cinco columnas aquí"
+              placeholder="Pega las filas aquí"
               disabled={saving}
               onChange={event => {
                 if (fileRef.current) fileRef.current.value = '';
                 const entries = event.target.value.split(/\r?\n/).map(line => line.split('\t'));
                 if (event.target.value.trim()) void prepare(() => entries, false);
-                else { setRows([]); setErrors([]); setFeedback(''); }
+                else { requestRef.current?.abort(); setValidating(false); setRows([]); setErrors([]); setUnknownSkus([]); setFeedback(''); }
               }}
             />
           </div>
         </details>
 
-        {feedback && <p className="sup-form-status" role="status">{feedback}</p>}
+        {feedback && (
+          <div className={`sup-import-feedback ${feedbackIsError ? 'is-error' : validating || saving ? 'is-busy' : 'is-ready'}`} role={feedbackIsError ? 'alert' : 'status'} aria-live="polite">
+            {validating || saving ? <span className="sup-import-spinner" aria-hidden="true" /> : (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {feedbackIsError ? <><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3h.01" /></> : <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>}
+              </svg>
+            )}
+            <span>{feedback}</span>
+          </div>
+        )}
+        {!!unknownSkus.length && (
+          <div className="sup-import-warning" role="status">
+            <strong>{unknownSkus.length === 1 ? '1 SKU no encontrado' : `${unknownSkus.length} SKU no encontrados`}</strong>
+            <span>Se omitirán al importar. Revisa los códigos en Saint.</span>
+            <ul aria-label="SKU no encontrados">
+              {unknownSkus.map(sku => <li key={sku}>{sku}</li>)}
+            </ul>
+          </div>
+        )}
         {!!errors.length && (
           <ul className="sup-excel-errors">
             {errors.map((err, index) => <li key={index}>{err}</li>)}
@@ -672,8 +723,8 @@ export function ExcelImportDialog({
           <Button type="button" className="sup-btn-secondary" disabled={saving} onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="button" className="sup-btn-primary" disabled={saving || !rows.length} onClick={() => void executeImport()}>
-            {saving ? 'Importando…' : 'Importar'}
+          <Button type="button" className="sup-btn-primary" disabled={saving || validating || !rows.length} onClick={() => void executeImport()}>
+            {saving ? <><span className="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" aria-hidden="true" />Importando…</> : 'Importar'}
           </Button>
         </div>
       </div>

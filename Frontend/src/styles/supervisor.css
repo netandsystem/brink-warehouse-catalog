@@ -248,7 +248,21 @@ main { max-width: 1072px; padding-bottom: 130px; }
 .pager { font-size: 13px; }
 .pager div { display: flex; gap: 8px; }
 .status { color: var(--muted); }
-.panel .status.error, .form-feedback, .excel-errors { color: #a31912; }
+.panel .status.error, .form-feedback, .excel-warning {
+  padding: 12px;
+  border: 1px solid #d9a441;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 13px;
+}
+
+.excel-warning ul {
+  max-height: 120px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.excel-errors { color: #a31912; }
 .product-row { border-top: 1px solid var(--line); }
 .product-button {
   display: grid;
@@ -316,6 +330,20 @@ dialog p, dialog label, dialog summary { font-size: 14px; }
 .excel-example td, .excel-example th { padding: 6px; border: 1px solid var(--line); }
 .excel-example th { background: #166345; color: white; }
 .template-link { display: block; border: 1px solid var(--line); border-radius: 7px; padding: 10px; text-align: center; }
+.excel-warning {
+  padding: 12px;
+  border: 1px solid #d9a441;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 13px;
+}
+
+.excel-warning ul {
+  max-height: 120px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 .excel-errors { max-height: 8em; overflow: auto; }
 @media (max-width: 650px) {
   main { margin-top: 16px; padding-inline: 12px; }

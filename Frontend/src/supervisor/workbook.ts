@@ -63,7 +63,7 @@ export async function readLocationWorkbook(file: File | undefined) {
     const strings = entries.has("xl/sharedStrings.xml")
       ? [...(await readXml("xl/sharedStrings.xml")).querySelectorAll("si")].map(readText) : [];
     return Array.from(worksheet.querySelectorAll("sheetData row"), row => {
-      const values = ["", "", "", "", ""];
+      const values: string[] = [];
       for (const cell of row.querySelectorAll("c")) {
         if (cell.querySelector("f")) throw new Error("La hoja contiene fórmulas. Copia y pega solo los valores.");
         const column = cell.getAttribute("r")?.replace(/\d/g, "");
@@ -72,8 +72,11 @@ export async function readLocationWorkbook(file: File | undefined) {
         const value = type === "s" ? strings[Number(raw)] : type === "inlineStr" ? readText(cell) : raw;
         if (value === undefined || type === "e") throw invalid();
         if (!value.trim()) continue;
-        if (!column || !/^[A-E]$/.test(column)) throw new Error("Usa únicamente las cinco columnas de la plantilla.");
-        values[column.charCodeAt(0) - 65] = value;
+        if (!column || !/^[A-Z]{1,3}$/.test(column)) throw invalid();
+        const index = [...column].reduce((number, letter) => number * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+        if (index >= 16384) throw invalid();
+        while (values.length <= index) values.push("");
+        values[index] = value;
       }
       return values;
     });
