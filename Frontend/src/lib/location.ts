@@ -10,3 +10,34 @@ export type Location = Partial<Record<LocationKey, string | null>>;
 export type LocationInput = Location & {sku: string; expectedVersion?: string | null; expectedDeletionId?: number; undoChangeId?: number};
 export const formatLocation = (value?: Location | null) => value?.aisle
   ? `Almacén ${value.warehouse ?? '—'}, estante ${value.aisle}, casilla ${value.bin}, nivel ${value.level}` : 'Sin ubicación';
+
+type LocationTarget = { sku: string; location?: Location | null; expectedVersion?: string | null };
+
+export function buildLocationRows(
+  products: LocationTarget[], values: Location, batch: boolean
+): { rows: LocationInput[]; error?: never } | { rows?: never; error: string } {
+  const rows: LocationInput[] = [];
+  for (const product of products) {
+    const row: LocationInput = { sku: product.sku, expectedVersion: product.expectedVersion ?? null };
+    for (const [key, label] of fields) {
+      const selected = values[key]?.trim() || (batch ? product.location?.[key] : '') || '';
+      const value = key === 'aisle' ? selected.toUpperCase() : selected;
+      if (value && !locationOptions[key].includes(value)) {
+        return { error: `Selecciona una opción válida para ${label.toLowerCase()} del SKU ${product.sku}.` };
+      }
+      row[key] = value;
+    }
+    const filled = fields.filter(([key]) => row[key]).length;
+    if (filled !== 4 && (batch || filled !== 0)) {
+      return { error: `Completa almacén, estante, casilla y nivel del SKU ${product.sku}.` };
+    }
+    if (filled === 0 && !product.location?.aisle) {
+      return { error: 'El producto ya está sin ubicación.' };
+    }
+    rows.push(row);
+  }
+  if (batch && !fields.some(([key]) => values[key]?.trim())) {
+    return { error: 'Completa al menos un campo.' };
+  }
+  return { rows };
+}

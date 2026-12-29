@@ -1,3 +1,4 @@
+using System.Data.SqlTypes;
 using System.Data;
 using System.Globalization;
 using Microsoft.Data.SqlClient;
@@ -236,7 +237,8 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
 
         if (!string.IsNullOrWhiteSpace(from))
         {
-            if (!DateOnly.TryParseExact(from.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedFrom))
+            if (!DateOnly.TryParseExact(from.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedFrom) ||
+                parsedFrom < DateOnly.FromDateTime(SqlDateTime.MinValue.Value))
             {
                 error = "La fecha inicial no es válida.";
                 return false;
@@ -246,7 +248,8 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
 
         if (!string.IsNullOrWhiteSpace(to))
         {
-            if (!DateOnly.TryParseExact(to.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTo))
+            if (!DateOnly.TryParseExact(to.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTo) ||
+                parsedTo < DateOnly.FromDateTime(SqlDateTime.MinValue.Value) || parsedTo == DateOnly.MaxValue)
             {
                 error = "La fecha final no es válida.";
                 return false;
@@ -294,11 +297,7 @@ internal sealed class SaintCatalog(string connectionString, WarehouseImages imag
         return result;
     }
 
-    private static string EscapeSearch(string query) => query
-        .Replace("~", "~~", StringComparison.Ordinal)
-        .Replace("%", "~%", StringComparison.Ordinal)
-        .Replace("_", "~_", StringComparison.Ordinal)
-        .Replace("[", "~[", StringComparison.Ordinal);
+    private static string EscapeSearch(string query) => SqlServerText.EscapeLike(query);
 }
 
 internal sealed record CatalogProduct(string Sku, string Description, string? Description2, decimal Quantity,

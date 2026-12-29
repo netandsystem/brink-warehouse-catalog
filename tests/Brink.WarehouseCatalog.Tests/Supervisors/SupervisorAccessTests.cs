@@ -100,11 +100,17 @@ public sealed class SupervisorAccessTests
         var idleExpired = SupervisorSessionPolicy.Evaluate(active.RefreshedPrincipal, start.AddMinutes(26), isPassiveCheck: false);
         Assert.False(idleExpired.IsValid);
 
-        // Aun con actividad reciente, al superar las 8 horas absolutas se rechaza.
-        var nearEnd = SupervisorSessionPolicy.Evaluate(principal, start.AddMinutes(14), isPassiveCheck: false);
-        Assert.True(nearEnd.IsValid);
-        var absoluteExpired = SupervisorSessionPolicy.Evaluate(principal, start.AddHours(8), isPassiveCheck: false);
-        Assert.False(absoluteExpired.IsValid);
+        // Mantener actividad hasta poco antes del límite para aislar el vencimiento absoluto.
+        var current = principal;
+        for (var minutes = 10; minutes < 8 * 60; minutes += 10)
+        {
+            var renewed = SupervisorSessionPolicy.Evaluate(current, start.AddMinutes(minutes), isPassiveCheck: false);
+            Assert.True(renewed.IsValid);
+            current = Assert.IsType<System.Security.Claims.ClaimsPrincipal>(renewed.RefreshedPrincipal);
+        }
+
+        Assert.True(SupervisorSessionPolicy.Evaluate(current, start.AddMinutes(479), isPassiveCheck: true).IsValid);
+        Assert.False(SupervisorSessionPolicy.Evaluate(current, start.AddHours(8), isPassiveCheck: false).IsValid);
     }
 
     /**

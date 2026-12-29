@@ -23,6 +23,7 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
   const [available, setAvailable] = useState(true);
   const [lastCedula, setLastCedula] = useState('');
   const csrf = useRef('');
+  const sessionRead = useRef(0);
   const sessionRef = useRef<SupervisorSession | null>(null);
   const onPassiveExpirationRef = useRef(onPassiveExpiration);
   onPassiveExpirationRef.current = onPassiveExpiration;
@@ -34,6 +35,8 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
   }, []);
 
   const loadSession = useCallback(async (signal?: AbortSignal): Promise<SupervisorSession | null> => {
+    const read = ++sessionRead.current;
+    const isCurrent = () => read === sessionRead.current && !signal?.aborted;
     try {
       const response = await fetch(`${base}/session`, {
         signal,
@@ -41,13 +44,14 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
         cache: 'no-store',
         headers: { Accept: 'application/json' }
       });
+      if (!isCurrent()) return null;
       if (!response.ok) {
         if (response.status === 403 || response.status === 503) setAvailable(false);
         if (!signal?.aborted) setChecked(true);
         return null;
       }
       const data: SessionPayload = await response.json();
-      if (signal?.aborted) return null;
+      if (!isCurrent()) return null;
       setAvailable(true);
       csrf.current = data.csrfToken || '';
       const next: SupervisorSession | null = data.cedula
@@ -131,8 +135,9 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
 
   const logout = useCallback(async (): Promise<boolean> => {
     try {
-      const { response, expired } = await request('/logout', { method: 'POST' });
-      if (expired || response.ok) {
+      const { response } = await request('/logout', { method: 'POST' });
+      if (response.status === 401 || response.ok) {
+        sessionRead.current++;
         csrf.current = '';
         updateSession(null);
         await loadSession();
@@ -145,6 +150,7 @@ export function useSupervisor({ onPassiveExpiration }: { onPassiveExpiration?: (
   }, [loadSession, request, updateSession]);
 
   const markExpired = useCallback(() => {
+    sessionRead.current++;
     csrf.current = '';
     updateSession(null);
   }, [updateSession]);

@@ -5,6 +5,25 @@ namespace Brink.WarehouseCatalog.Tests;
 
 public sealed class SaintCatalogIntegrationTests
 {
+    [Theory]
+    [InlineData("1752-12-31", null)]
+    [InlineData(null, "1752-12-31")]
+    [InlineData(null, "9999-12-31")]
+    public void MovementFiltersRejectDatesThatCannotBeUsedInSql(string? from, string? to)
+    {
+        Assert.False(SaintCatalog.TryParseMovementFilters(from, to, null, out _, out _, out _, out var error));
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public void MovementFiltersAllowTheFirstSqlDate()
+    {
+        Assert.True(SaintCatalog.TryParseMovementFilters("1753-01-01", "1753-01-01", null,
+            out var from, out var toExclusive, out _, out _));
+        Assert.Equal(new DateTime(1753, 1, 1), from);
+        Assert.Equal(new DateTime(1753, 1, 2), toExclusive);
+    }
+
     [SaintFixtureFact]
     public async Task ReadsDeposit01AndSearchesWithoutImages()
     {

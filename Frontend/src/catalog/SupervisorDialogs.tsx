@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker, toDateInputValue } from '@/components/ui/date-picker';
-import { fields, formatLocation, locationOptions, type Location, type LocationInput } from '@/lib/location';
+import { buildLocationRows, fields, formatLocation, locationOptions, type Location, type LocationInput } from '@/lib/location';
 import { parseLocationRows } from '@/supervisor/ExcelImport';
 import { readLocationWorkbook } from '@/supervisor/workbook';
 import { closeIcon, type Product } from './products';
@@ -199,7 +199,7 @@ export function LocationEditDialog({
   const [dialogEl, setDialogEl] = useState<HTMLDialogElement | null>(null);
   const [values, setValues] = useState<Location>({});
   const [initialValues, setInitialValues] = useState<Location>({});
-  const [versions, setVersions] = useState<Record<string, string | null>>({});
+  const [latestLocations, setLatestLocations] = useState(new Map<string, Product['location'] | null>());
   const [feedback, setFeedback] = useState('');
   const [noChangesTip, setNoChangesTip] = useState(false);
   const noChangesTimer = useRef<number | undefined>(undefined);
@@ -233,9 +233,7 @@ export function LocationEditDialog({
     };
     setValues(initial);
     setInitialValues(initial);
-    const nextVersions: Record<string, string | null> = {};
-    for (const p of products) nextVersions[p.sku] = p.location?.version ?? null;
-    setVersions(nextVersions);
+    setLatestLocations(new Map());
     setFeedback('');
     setNoChangesTip(false);
     window.clearTimeout(noChangesTimer.current);
@@ -253,37 +251,14 @@ export function LocationEditDialog({
         return (key === 'aisle' ? curr.toUpperCase() : curr) !== (key === 'aisle' ? orig.toUpperCase() : orig);
       });
 
-  function buildRows(overrideVersions?: Record<string, string | null>): { rows?: LocationInput[]; error?: string } {
-    const activeVersions = overrideVersions ?? versions;
-    const rows: LocationInput[] = [];
-    for (const product of products) {
-      const row: LocationInput = { sku: product.sku, expectedVersion: activeVersions[product.sku] ?? null };
-      for (const [key, label] of fields) {
-        const selected = values[key]?.trim() || (batch ? product.location?.[key] : '') || '';
-        const value = key === 'aisle' ? selected.toUpperCase() : selected;
-        if (value && !locationOptions[key].includes(value)) {
-          return { error: `Selecciona una opción válida para ${label.toLowerCase()} del SKU ${product.sku}.` };
-        }
-        row[key] = value;
-      }
-      const filled = fields.filter(([key]) => row[key]).length;
-      if (filled !== 4 && (batch || filled !== 0)) {
-        return { error: `Completa almacén, estante, casilla y nivel del SKU ${product.sku}.` };
-      }
-      if (filled === 0 && !product.location?.aisle) {
-        return { error: 'El producto ya está sin ubicación.' };
-      }
-      rows.push(row);
-    }
-    if (batch && !fields.some(([key]) => values[key]?.trim())) {
-      return { error: 'Completa al menos un campo.' };
-    }
-    return { rows };
-  }
-
-  async function attemptSave(overrideVersions?: Record<string, string | null>) {
+  async function attemptSave(overrides = latestLocations) {
     if (saving) return;
-    const built = buildRows(overrideVersions);
+    const targets = products.map(product => {
+      const observed = overrides.get(product.sku);
+      const location = observed === undefined ? product.location : observed;
+      return { sku: product.sku, location, expectedVersion: location?.version };
+    });
+    const built = buildLocationRows(targets, values, batch);
     if (built.error || !built.rows) {
       setFeedback(built.error ?? 'Revisa los valores ingresados.');
       return;
@@ -299,6 +274,10 @@ export function LocationEditDialog({
     if (outcome.status === 'conflict') {
       setFeedback('');
       const latest = await onFetchLatest(products.map(p => p.sku));
+      if (!products.every(product => latest.has(product.sku))) {
+        setFeedback('No se pudo consultar la ubicación vigente. Tus valores se conservaron. Vuelve a intentar.');
+        return;
+      }
       const conflictSku = outcome.sku ?? products[0]?.sku;
       const serverLoc = conflictSku ? latest.get(conflictSku) : undefined;
       const detail = products.length === 1 && conflictSku
@@ -325,11 +304,7 @@ export function LocationEditDialog({
 
   function handleLoadServerValues() {
     if (!conflictInfo) return;
-    const nextVersions: Record<string, string | null> = {};
-    for (const p of products) {
-      nextVersions[p.sku] = conflictInfo.latest.get(p.sku)?.version ?? null;
-    }
-    setVersions(nextVersions);
+    setLatestLocations(conflictInfo.latest);
     if (!batch && products[0]) {
       const latest = conflictInfo.latest.get(products[0].sku);
       const synced: Location = {
@@ -347,12 +322,8 @@ export function LocationEditDialog({
 
   function handleConfirmOverwrite() {
     if (!conflictInfo) return;
-    const nextVersions: Record<string, string | null> = {};
-    for (const p of products) {
-      nextVersions[p.sku] = conflictInfo.latest.get(p.sku)?.version ?? null;
-    }
-    setVersions(nextVersions);
-    void attemptSave(nextVersions);
+    setLatestLocations(conflictInfo.latest);
+    void attemptSave(conflictInfo.latest);
   }
 
   async function handleSubmit(event: FormEvent) {

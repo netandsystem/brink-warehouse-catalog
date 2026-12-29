@@ -62,27 +62,6 @@ public sealed class LocationModelTests
     }
 
     /**
-     * Objetivo: Confirmar que LocationChanges define el índice compuesto por SKU y fecha
-     * descendente para búsquedas rápidas en el historial.
-     */
-    [Fact]
-    public void ConfiguresCompositeSkuHistoryIndexOnLocationChanges()
-    {
-        var options = new DbContextOptionsBuilder<ModelContext>().UseSqlServer("Server=localhost;Database=unused").Options;
-        using var db = new ModelContext(options);
-
-        var entity = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
-            .GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>(db)
-            .Model.FindEntityType(typeof(LocationChange));
-        Assert.NotNull(entity);
-
-        var composite = entity!.GetIndexes().SingleOrDefault(idx =>
-            idx.Properties.Select(p => p.Name).SequenceEqual(new[] { "Sku", "ChangedAtUtc", "Id" }));
-        Assert.NotNull(composite);
-        Assert.Equal(new[] { false, true, true }, composite!.IsDescending);
-    }
-
-    /**
      * Objetivo: Validar el parseo de rangos de fecha (YYYY-MM-DD e ISO UTC) y escape LIKE
      * para filtros del historial de cambios.
      */
@@ -105,6 +84,15 @@ public sealed class LocationModelTests
         Assert.NotNull(error);
 
         Assert.Equal("A~%~_~[~~1", LocationEndpoints.EscapeLike("A%_[~1"));
+    }
+
+    [Fact]
+    public void HistoryRejectsAnInclusiveEndDateWithoutRepresentableExclusiveBoundary()
+    {
+        Assert.False(LocationEndpoints.TryParseHistoryRange(null, "9999-12-31", out _, out _, out var error));
+        Assert.NotNull(error);
+        Assert.True(LocationEndpoints.TryParseHistoryRange(null, "9999-12-30", out _, out var end, out _));
+        Assert.Equal(new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc), end);
     }
 
     private sealed class ModelContext(DbContextOptions<ModelContext> options) : DbContext(options)

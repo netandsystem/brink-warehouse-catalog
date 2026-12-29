@@ -234,11 +234,11 @@ function Catalog() {
   }
 
   function handleSessionExpiredDuringOperation(preserveOpenForm: boolean) {
+    supervisor.markExpired();
     if (preserveOpenForm && hasOpenEditorRef.current) {
       setLoginReauth(true);
       setLoginOpen(true);
     } else {
-      supervisor.markExpired();
       clearSupervisorWorkspace();
       setExpiredNotice(true);
     }
@@ -251,8 +251,11 @@ function Catalog() {
       setLoginOpen(false);
       setLoginReauth(false);
       setExpiredNotice(false);
-      if (wasReauth) {
+      if (wasReauth && result.session?.cedula === supervisor.lastCedula) {
         setReauthCounter(value => value + 1);
+      } else if (wasReauth) {
+        clearSupervisorWorkspace();
+        setNotice('Iniciaste sesión con otra cédula. Los cambios pendientes no se guardaron.');
       }
     }
     return result;
@@ -357,9 +360,12 @@ function Catalog() {
       }
       if (!response.ok) return map;
       const payload = await response.json();
+      const requestedSkus = new Map(skus.map(sku => [sku.toUpperCase(), sku]));
       for (const row of payload.rows ?? []) {
+        const requested = requestedSkus.get(row.sku.toUpperCase());
+        if (!requested || row.error || (row.before && !row.expectedVersion)) continue;
         map.set(
-          row.sku,
+          requested,
           row.before
             ? { ...row.before, version: row.expectedVersion ?? null }
             : null

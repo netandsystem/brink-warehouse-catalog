@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { fields, locationOptions, type Location, type LocationInput, type LocationKey } from '@/lib/location';
+import { buildLocationRows, fields, locationOptions, type Location, type LocationInput, type LocationKey } from '@/lib/location';
 
 export type LocationRow = Location & { sku: string; description: string; version?: string | null };
 export type Save = (rows: LocationInput[]) => Promise<string | undefined>;
@@ -75,27 +75,14 @@ export function LocationEditor({products, batch = false, saving, save, cancel}: 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
-    const rows: LocationInput[] = [];
-    for (const product of products) {
-      const row: LocationInput = {sku: product.sku, expectedVersion: product.version ?? null};
-      for (const [key,label] of fields) {
-        const selected = values[key]?.trim() || (batch ? product[key] : '') || '';
-        const value = key === 'aisle' ? selected.toUpperCase() : selected;
-        if (value && !locationOptions[key].includes(value)) {
-          setFeedback(`Selecciona una opción válida para ${label.toLowerCase()} del SKU ${product.sku}.`);
-          return;
-        }
-        row[key] = value;
-      }
-      const filled = fields.filter(([key]) => row[key]).length;
-      if (filled !== 4 && (batch || filled !== 0)) {
-        setFeedback(`Completa almacén, estante, casilla y nivel del SKU ${product.sku}.`);
-        return;
-      }
-      if (filled === 0 && !product.aisle) {setFeedback('El producto ya está sin ubicación.');return;}
-      rows.push(row);
+    const targets = products.map(product => ({
+      sku: product.sku, location: product, expectedVersion: product.version
+    }));
+    const { rows, error } = buildLocationRows(targets, values, batch);
+    if (!rows) {
+      setFeedback(error);
+      return;
     }
-    if (batch && !fields.some(([key]) => values[key]?.trim())) {setFeedback('Completa al menos un campo.');return;}
     setFeedback('Guardando…');
     setFeedback(await save(rows) ?? '');
   }
