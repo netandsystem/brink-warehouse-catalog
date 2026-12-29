@@ -6,9 +6,9 @@ internal sealed class ProductLocation
 {
     public required string Sku { get; set; }
     public string? Warehouse { get; set; }
-    public required string Aisle { get; set; }
-    public required string Bin { get; set; }
-    public required string Level { get; set; }
+    public string? Aisle { get; set; }
+    public string? Bin { get; set; }
+    public string? Level { get; set; }
     public byte[] Version { get; set; } = [];
 }
 
@@ -28,7 +28,7 @@ internal sealed class LocationChange
     public string? AfterLevel { get; set; }
 }
 
-internal sealed record ProductLocationView(string? Warehouse, string Aisle, string Bin, string Level, string Version);
+internal sealed record ProductLocationView(string? Warehouse, string? Aisle, string? Bin, string? Level, string Version);
 
 internal sealed class Locations(WarehouseDb db, ILogger<Locations> logger)
 {
@@ -40,9 +40,9 @@ internal sealed class Locations(WarehouseDb db, ILogger<Locations> logger)
             entity.HasKey(x => x.Sku);
             entity.Property(x => x.Sku).HasMaxLength(80).IsRequired();
             entity.Property(x => x.Warehouse).HasMaxLength(32);
-            entity.Property(x => x.Aisle).HasMaxLength(32).IsRequired();
-            entity.Property(x => x.Bin).HasMaxLength(32).IsRequired();
-            entity.Property(x => x.Level).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Aisle).HasMaxLength(32);
+            entity.Property(x => x.Bin).HasMaxLength(32);
+            entity.Property(x => x.Level).HasMaxLength(32);
             entity.Property(x => x.Version).IsRowVersion();
         });
         modelBuilder.Entity<LocationChange>(entity =>

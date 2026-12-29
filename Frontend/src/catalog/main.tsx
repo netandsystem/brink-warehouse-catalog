@@ -284,14 +284,14 @@ function Catalog() {
     }
   }
 
-  async function applyLocations(rows: LocationInput[], reversing = false): Promise<SaveOutcome> {
+  async function applyLocations(rows: LocationInput[], reversing = false, fromExcel = false): Promise<SaveOutcome> {
     if (saveLock.current) return { status: 'error', error: 'Ya hay una operación en curso.' };
     saveLock.current = true;
     setSaving(true);
     try {
       const { response, expired } = await supervisor.request('/locations/apply', {
         method: 'POST',
-        body: JSON.stringify({ rows })
+        body: JSON.stringify({ rows, fromExcel })
       });
       if (expired) {
         handleSessionExpiredDuringOperation(!reversing);
@@ -380,7 +380,7 @@ function Catalog() {
   async function previewExcel(rows: LocationInput[], signal: AbortSignal) {
     const result = await supervisor.request('/locations/preview', {
       method: 'POST',
-      body: JSON.stringify({ rows }),
+      body: JSON.stringify({ rows, fromExcel: true }),
       signal
     });
     if (result.expired) {
@@ -912,7 +912,7 @@ function Catalog() {
         saving={saving}
         reauthCounter={reauthCounter}
         onPreview={previewExcel}
-        onSave={rows => applyLocations(rows, false)}
+        onSave={rows => applyLocations(rows, false, true)}
         onClose={() => setExcelOpen(false)}
       />
 

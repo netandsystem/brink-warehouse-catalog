@@ -22,6 +22,8 @@ public sealed class WarehouseMigrationTests
         // 3. Verificar: el esquema nuevo incluye acceso, ubicaciones, auditoría e índice compuesto del historial sin depender de Saint.
         Assert.False(pendingChanges);
         Assert.Contains("ALTER TABLE [ProductLocations] ADD [Warehouse] nvarchar(32) NULL", sql, StringComparison.Ordinal);
+        foreach (var column in new[] { "Aisle", "Bin", "Level" })
+            Assert.Contains($"ALTER TABLE [ProductLocations] ALTER COLUMN [{column}] nvarchar(32) NULL", sql, StringComparison.Ordinal);
         Assert.Contains("ALTER TABLE [LocationChanges] ADD [BeforeWarehouse] nvarchar(32) NULL", sql, StringComparison.Ordinal);
         Assert.Contains("ALTER TABLE [LocationChanges] ADD [AfterWarehouse] nvarchar(32) NULL", sql, StringComparison.Ordinal);
         Assert.Contains("ON [LocationChanges] ([Sku], [ChangedAtUtc] DESC, [Id] DESC)", sql, StringComparison.Ordinal);

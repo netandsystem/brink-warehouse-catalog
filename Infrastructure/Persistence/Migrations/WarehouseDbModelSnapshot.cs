@@ -92,17 +92,14 @@ namespace Brink.WarehouseCatalog.Migrations
                         .HasColumnType("nvarchar(80)");
 
                     b.Property<string>("Aisle")
-                        .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("Bin")
-                        .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("Level")
-                        .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 

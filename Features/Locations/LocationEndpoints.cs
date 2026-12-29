@@ -62,8 +62,8 @@ internal static class LocationEndpoints
                 .Skip((pageNumber - 1) * HistoryPageSize)
                 .Take(HistoryPageSize + 1)
                 .Select(x => new LocationHistoryRow(x.Id, x.Sku, x.ChangedBy, x.ChangedAtUtc,
-                    x.BeforeAisle == null ? null : new LocationValues(x.BeforeWarehouse, x.BeforeAisle, x.BeforeBin!, x.BeforeLevel!),
-                    x.AfterAisle == null ? null : new LocationValues(x.AfterWarehouse, x.AfterAisle, x.AfterBin!, x.AfterLevel!)))
+                    ValuesOrNull(x.BeforeWarehouse, x.BeforeAisle, x.BeforeBin, x.BeforeLevel),
+                    ValuesOrNull(x.AfterWarehouse, x.AfterAisle, x.AfterBin, x.AfterLevel)))
                 .ToArrayAsync(cancellationToken);
             var hasMore = rows.Length > HistoryPageSize;
             if (hasMore) rows = rows[..HistoryPageSize];
@@ -147,7 +147,8 @@ internal static class LocationEndpoints
             var submittedSku = input?.Sku?.Trim() ?? "";
             var sku = canonical.FirstOrDefault(x => string.Equals(x, submittedSku, StringComparison.OrdinalIgnoreCase)) ?? submittedSku;
             current.TryGetValue(sku, out var before);
-            var after = MakeValues(input?.Warehouse, input?.Aisle, input?.Bin, input?.Level, out var error);
+            var after = MakeValues(input?.Warehouse, input?.Aisle, input?.Bin, input?.Level, out var error, request.FromExcel);
+            if (request.FromExcel && after is not null) after = Merge(after, before);
             if (sku.Length == 0 || !canonical.Contains(sku)) error = "SKU desconocido.";
             else if (!seen.Add(sku)) error = "SKU duplicado en la solicitud.";
             return new LocationPreviewRow(sku, Values(before), after, error, error is null && !Equal(before, after), before is null ? null : Convert.ToBase64String(before.Version));
@@ -174,11 +175,11 @@ internal static class LocationEndpoints
             LocationValues? values;
             if (row.UndoChangeId.HasValue)
             {
-                values = LegacyValues(row);
+                values = ValuesOrNull(row.Warehouse, row.Aisle, row.Bin, row.Level);
             }
             else
             {
-                values = MakeValues(row.Warehouse, row.Aisle, row.Bin, row.Level, out var error);
+                values = MakeValues(row.Warehouse, row.Aisle, row.Bin, row.Level, out var error, request.FromExcel);
                 if (error is not null) return Results.BadRequest(new { error });
             }
             byte[]? version = null;
@@ -221,6 +222,7 @@ internal static class LocationEndpoints
                 current.TryGetValue(sku, out var before);
                 if (before is null && version is not null || before is not null && (version is null || !before.Version.SequenceEqual(version)))
                     return Results.Conflict(new { error = "La ubicación cambió desde la vista previa.", sku });
+                var updated = request.FromExcel && input.UndoChangeId is null && after is not null ? Merge(after, before) : after;
                 if (input.UndoChangeId is long undoId)
                 {
                     if (!undoAudits.TryGetValue(undoId, out var prior) || prior.Sku != sku || prior.ChangedBy != actor ||
@@ -233,25 +235,24 @@ internal static class LocationEndpoints
                     if (before is not null || !latestChanges.TryGetValue(sku, out var lastChange) || lastChange != deletionId)
                         return Results.Conflict(new { error = "La ubicación cambió desde que se guardó.", sku });
                 }
-                if (before is null && after is null) continue;
-                if (before is not null && Equal(before, after)) continue;
+                if (Equal(before, updated)) continue;
                 var old = Values(before);
                 ProductLocation? saved = before;
-                if (after is null)
+                if (updated is null)
                 {
                     db.Locations.Remove(before!);
                     saved = null;
                 }
                 else if (before is null)
                 {
-                    saved = new ProductLocation { Sku = sku, Warehouse = after.Warehouse, Aisle = after.Aisle, Bin = after.Bin, Level = after.Level };
+                    saved = new ProductLocation { Sku = sku, Warehouse = updated.Warehouse, Aisle = updated.Aisle, Bin = updated.Bin, Level = updated.Level };
                     db.Locations.Add(saved);
                 }
-                else { before.Warehouse = after.Warehouse; before.Aisle = after.Aisle; before.Bin = after.Bin; before.Level = after.Level; }
+                else { before.Warehouse = updated.Warehouse; before.Aisle = updated.Aisle; before.Bin = updated.Bin; before.Level = updated.Level; }
                 var audit = new LocationChange { Sku = sku, ChangedBy = actor, ChangedAtUtc = DateTime.UtcNow,
-                    BeforeWarehouse = old?.Warehouse, AfterWarehouse = after?.Warehouse,
+                    BeforeWarehouse = old?.Warehouse, AfterWarehouse = updated?.Warehouse,
                     BeforeAisle = old?.Aisle, BeforeBin = old?.Bin, BeforeLevel = old?.Level,
-                    AfterAisle = after?.Aisle, AfterBin = after?.Bin, AfterLevel = after?.Level };
+                    AfterAisle = updated?.Aisle, AfterBin = updated?.Bin, AfterLevel = updated?.Level };
                 db.LocationChanges.Add(audit);
                 undo.Add((sku, old, saved, audit));
                 successCount++;
@@ -280,24 +281,51 @@ internal static class LocationEndpoints
         catch (AntiforgeryValidationException) { return false; }
     }
 
-    internal static LocationValues? MakeValues(string? warehouse, string? aisle, string? bin, string? level, out string? error)
+    internal static LocationValues? MakeValues(string? warehouse, string? aisle, string? bin, string? level, out string? error, bool fromExcel = false)
     {
         error = null;
-        var allBlank = string.IsNullOrWhiteSpace(warehouse) && string.IsNullOrWhiteSpace(aisle) && string.IsNullOrWhiteSpace(bin) && string.IsNullOrWhiteSpace(level);
-        if (allBlank) return null;
-        var values = new[] { warehouse?.Trim(), aisle?.Trim()?.ToUpperInvariant(), bin?.Trim(), level?.Trim() };
-        if (values.Any(string.IsNullOrWhiteSpace) || values.Any(x => x!.Length > 32)) { error = "Completa almacén, estante, casilla y nivel."; return null; }
-        if (!new[] { "1", "2", "3" }.Contains(values[0]) || !new[] { "A", "B", "C" }.Contains(values[1]) || !Enumerable.Range(1, 50).Select(x => x.ToString()).Contains(values[2]) || !Enumerable.Range(1, 50).Select(x => x.ToString()).Contains(values[3])) { error = "Selecciona valores válidos para la ubicación."; return null; }
-        return new LocationValues(values[0], values[1]!, values[2]!, values[3]!);
+        warehouse = TrimOrNull(warehouse);
+        aisle = TrimOrNull(aisle)?.ToUpperInvariant();
+        bin = TrimOrNull(bin);
+        level = TrimOrNull(level);
+        var values = ValuesOrNull(warehouse, aisle, bin, level);
+        if (values is null)
+        {
+            if (fromExcel) error = "Indica al menos un campo de ubicación.";
+            return null;
+        }
+        if (!fromExcel && (warehouse is null || aisle is null || bin is null || level is null))
+        {
+            error = "Completa almacén, estante, casilla y nivel.";
+            return null;
+        }
+        if (warehouse is not (null or "1" or "2" or "3") || aisle is not (null or "A" or "B" or "C") ||
+            !IsValidPosition(bin) || !IsValidPosition(level))
+        {
+            error = "Selecciona valores válidos para la ubicación.";
+            return null;
+        }
+        return values;
     }
 
-    private static LocationValues? LegacyValues(LocationInput x) => x.Aisle is null && x.Bin is null && x.Level is null ? null : new(x.Warehouse, x.Aisle!, x.Bin!, x.Level!);
+    private static string? TrimOrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static bool IsValidPosition(string? value) => value is null ||
+        int.TryParse(value, out var number) && number is >= 1 and <= 50 &&
+        value == number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static LocationValues? ValuesOrNull(string? warehouse, string? aisle, string? bin, string? level) =>
+        warehouse is null && aisle is null && bin is null && level is null ? null : new(warehouse, aisle, bin, level);
+
+    private static LocationValues Merge(LocationValues incoming, ProductLocation? current) => new(
+        incoming.Warehouse ?? current?.Warehouse, incoming.Aisle ?? current?.Aisle,
+        incoming.Bin ?? current?.Bin, incoming.Level ?? current?.Level);
     private static LocationValues? Values(ProductLocation? x) => x is null ? null : new(x.Warehouse, x.Aisle, x.Bin, x.Level);
     private static bool Equal(ProductLocation? x, LocationValues? y) => x is null ? y is null : y is not null && x.Warehouse == y.Warehouse && x.Aisle == y.Aisle && x.Bin == y.Bin && x.Level == y.Level;
 
-    internal sealed record LocationBatchRequest(List<LocationInput?>? Rows);
+    internal sealed record LocationBatchRequest(List<LocationInput?>? Rows, bool FromExcel = false);
     internal sealed record LocationInput(string? Sku, string? Aisle, string? Bin, string? Level, string? ExpectedVersion = null, long? ExpectedDeletionId = null, string? Warehouse = null, long? UndoChangeId = null);
-    internal sealed record LocationValues(string? Warehouse, string Aisle, string Bin, string Level);
+    internal sealed record LocationValues(string? Warehouse, string? Aisle, string? Bin, string? Level);
     internal sealed record LocationPreviewRow(string Sku, LocationValues? Before, LocationValues? After, string? Error, bool Changed, string? ExpectedVersion);
     internal sealed record LocationRow(string Sku, string Description, string? Warehouse, string? Aisle, string? Bin, string? Level, string? Version);
     internal sealed record LocationHistoryRow(long Id, string Sku, string ChangedBy, DateTime ChangedAtUtc, LocationValues? Before, LocationValues? After)

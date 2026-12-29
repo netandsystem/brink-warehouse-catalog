@@ -113,6 +113,49 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task CompletesPartialLocationsAcrossImportsAndUndoRestoresThePartialState()
+    {
+        var page = await LoginAndOpenImport();
+        var import = page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true });
+        await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
+        {
+            Name = "ubicaciones-parciales.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Buffer = Workbook("A01", "B02", overrides: new Dictionary<string, string>
+            {
+                ["C2"] = "", ["D2"] = "", ["E2"] = ""
+            })
+        });
+        await Expect(page.GetByText("2 ubicaciones se actualizarán.")).ToBeVisibleAsync();
+        await import.ClickAsync();
+        await Expect(page.GetByText("2 ubicaciones guardadas.")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Editar ubicación de A01" }).First).ToBeVisibleAsync();
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
+        await page.GetByText("O pegar filas desde Excel").ClickAsync();
+        await page.Locator("#supExcelPaste").FillAsync("A01");
+        await Expect(page.GetByText("Fila 1: indica un SKU y completa al menos un campo de ubicación.")).ToBeVisibleAsync();
+        await Expect(import).ToBeDisabledAsync();
+
+        await page.Locator("#supExcelPaste").FillAsync("A01\t\t\t7");
+        await Expect(page.GetByText("1 ubicación se actualizará.")).ToBeVisibleAsync();
+        await import.ClickAsync();
+        await Expect(page.GetByText("Ubicación guardada.", new() { Exact = true })).ToBeVisibleAsync();
+
+        await using var db = new WarehouseDb(fixture.LocationOptions);
+        var updated = await db.Locations.AsNoTracking().SingleAsync(x => x.Sku == "A01");
+        Assert.Equal(("1", null, "7", null), (updated.Warehouse, updated.Aisle, updated.Bin, updated.Level));
+        var historyPayload = await page.EvaluateAsync<JsonElement>("async () => (await fetch('/api/supervisor/locations/history?sku=A01')).json()");
+        var latest = historyPayload.GetProperty("rows")[0];
+        Assert.Equal("1", latest.GetProperty("before").GetProperty("warehouse").GetString());
+        Assert.Equal("7", latest.GetProperty("after").GetProperty("bin").GetString());
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Deshacer", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("Cambios deshechos.")).ToBeVisibleAsync();
+        var restored = await db.Locations.AsNoTracking().SingleAsync(x => x.Sku == "A01");
+        Assert.Equal(("1", null, null, null), (restored.Warehouse, restored.Aisle, restored.Bin, restored.Level));
+    }
+
+    [Fact]
     public async Task PreservesInternalSkuSpacesAndRejectsTheWholeWorkbookWhenTheSkuIsUnknown()
     {
         var page = await LoginAndOpenImport();
@@ -215,7 +258,8 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         return page;
     }
 
-    private byte[] Workbook(string firstSku, string secondSku, string? warehouseHeader = null, string? aisleHeader = null)
+    private byte[] Workbook(string firstSku, string secondSku, string? warehouseHeader = null, string? aisleHeader = null,
+        Dictionary<string, string>? overrides = null)
     {
         using var stream = new MemoryStream(File.ReadAllBytes(Path.Combine(root, "wwwroot", "supervisor", "Plantilla-ubicaciones.xlsx")));
         // MemoryStream(byte[]) is not expandable, so copy it before updating the ZIP.
@@ -243,6 +287,8 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
                     ("B3", " 2 "), ("C3", " b "), ("D3", " 12 "), ("E3", " 1 ")
                 }) cells[reference].Value = value;
             }
+            if (overrides is not null)
+                foreach (var (reference, value) in overrides) cells[reference].Value = value;
             entry.Delete();
             using var target = archive.CreateEntry("xl/worksheets/sheet1.xml").Open();
             xml.Save(target);
