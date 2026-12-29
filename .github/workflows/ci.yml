@@ -25,6 +25,7 @@ jobs:
         run: |
           npm install --global pnpm@11.25.0
           pnpm --dir Frontend install --frozen-lockfile
+          pnpm --dir Frontend test
           pnpm --dir Frontend build
       - name: Preparar Chromium
         run: |

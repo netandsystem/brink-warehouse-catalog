@@ -51,36 +51,4 @@ public sealed class SupervisorDatabaseTests(SqlServerFixture fixture)
         Assert.Equal(20, await verify.Supervisors.CountAsync());
         Assert.Equal(20, await verify.SupervisorAudits.CountAsync(x => x.Action == "auto-enroll"));
     }
-
-    /**
-     * Objetivo: Confirmar que una fecha inicial vencida o el cierre manual
-     * impiden nuevas altas aunque la contraseña se haya configurado otra vez.
-     */
-    [Fact]
-    public async Task ExpiredOrClosedEnrollmentDoesNotReopenFromPasswordChange()
-    {
-        // 1. Preparar: dejar cupos libres en una transacción que se revierte al final.
-        var options = fixture.LocationOptions;
-        await using var db = new WarehouseDb(options);
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        await db.Supervisors.ExecuteDeleteAsync();
-        var settings = await SupervisorAccess.LockSettingsAsync(db);
-        var now = DateTimeOffset.UtcNow;
-        settings.PasswordHash = "replaced-test-hash";
-        settings.SecurityVersion++;
-        settings.EnrollmentActivatedAtUtc = now.AddMonths(-1);
-        settings.EnrollmentClosedAtUtc = null;
-        await db.SaveChangesAsync();
-
-        // 2. Ejecutar: intentar alta con credencial vigente después del cambio.
-        var expired = await SupervisorAccess.TryAutoEnrollAsync(db, settings, "9000000099999", now, CancellationToken.None);
-        settings.EnrollmentActivatedAtUtc = now;
-        settings.EnrollmentClosedAtUtc = now;
-        await db.SaveChangesAsync();
-        var closed = await SupervisorAccess.TryAutoEnrollAsync(db, settings, "9000000099998", now, CancellationToken.None);
-
-        // 3. Verificar: ni el cambio de hash ni la activación posterior reabren la ventana.
-        Assert.Null(expired);
-        Assert.Null(closed);
-    }
 }

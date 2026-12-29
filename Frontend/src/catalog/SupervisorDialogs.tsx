@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker, toDateInputValue } from '@/components/ui/date-picker';
 import { buildLocationRows, fields, formatLocation, hasLocation, locationOptions, type Location, type LocationInput, type LocationKey } from '@/lib/location';
-import { parseLocationRows } from '@/supervisor/ExcelImport';
+import { parseLocationRows } from '@/supervisor/parseLocationRows';
 import { readLocationWorkbook } from '@/supervisor/workbook';
 import { closeIcon, type Product } from './products';
 

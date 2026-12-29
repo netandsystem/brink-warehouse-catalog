@@ -46,13 +46,14 @@ internal static class SupervisorAccess
         db.SupervisorSettings.FromSqlRaw("SELECT * FROM [SupervisorSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = 1")
             .SingleAsync(cancellationToken);
 
+    internal static bool IsEnrollmentOpen(SupervisorSettings settings, DateTimeOffset now) =>
+        settings.EnrollmentActivatedAtUtc is { } activated && settings.EnrollmentClosedAtUtc is null &&
+        now < activated.AddMonths(1);
+
     internal static async Task<Supervisor?> TryAutoEnrollAsync(WarehouseDb db, SupervisorSettings settings, string cedula,
         DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var count = await db.Supervisors.CountAsync(cancellationToken);
-        var enrollmentOpen = settings.EnrollmentActivatedAtUtc is { } activated && settings.EnrollmentClosedAtUtc is null &&
-            now < activated.AddMonths(1) && count < 20;
-        if (!enrollmentOpen) return null;
+        if (!IsEnrollmentOpen(settings, now) || await db.Supervisors.CountAsync(cancellationToken) >= 20) return null;
 
         var supervisor = new Supervisor { Cedula = cedula, IsEnabled = true, CreatedAtUtc = now };
         db.Supervisors.Add(supervisor);

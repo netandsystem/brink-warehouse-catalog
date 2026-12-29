@@ -158,6 +158,8 @@ Construye la imagen de `brink-workflows` con la etiqueta `brink-workflows:codex-
 
 ## Pruebas automatizadas
 
+Ejecuta las pruebas unitarias del frontend con `pnpm --dir Frontend test`. Cubren, entre otras reglas, los encabezados de Excel, las columnas opcionales y el límite de filas.
+
 Con Docker en modo de contenedores Linux, ejecuta:
 
 ```powershell

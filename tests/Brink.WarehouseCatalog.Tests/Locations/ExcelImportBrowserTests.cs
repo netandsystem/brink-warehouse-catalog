@@ -87,34 +87,8 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         });
     }
 
-    [Theory]
-    [InlineData(" aL maCéN ", " eS tAnTe ")]
-    [InlineData(" ALMACEN\u00A0", " pA SiLLo ")]
-    public async Task ImportsTwoProductsFromWorkbookAndPersistsTheirLocations(string warehouseHeader, string aisleHeader)
-    {
-        var page = await LoginAndOpenImport();
-        var applyResponse = page.WaitForResponseAsync(response =>
-            response.Url.EndsWith("/api/supervisor/locations/apply") && response.Request.Method == "POST");
-        await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
-        {
-            Name = "ubicaciones.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            Buffer = Workbook(" \u00A0A01  ", " B02 ", warehouseHeader, aisleHeader)
-        });
-        await Expect(page.GetByText("2 ubicaciones se actualizarán.")).ToBeVisibleAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true }).ClickAsync();
-        Assert.True((await applyResponse).Ok);
-        await Expect(page.GetByText("2 ubicaciones guardadas.")).ToBeVisibleAsync();
-
-        await using var db = new WarehouseDb(fixture.LocationOptions);
-        var saved = await db.Locations.AsNoTracking().OrderBy(x => x.Sku).ToArrayAsync();
-        Assert.Collection(saved,
-            first => { Assert.Equal("A01", first.Sku); Assert.Equal(("1", "A", "4", "2"), (first.Warehouse, first.Aisle, first.Bin, first.Level)); },
-            second => { Assert.Equal("B02", second.Sku); Assert.Equal(("2", "B", "12", "1"), (second.Warehouse, second.Aisle, second.Bin, second.Level)); });
-        Assert.Equal(2, await db.LocationChanges.CountAsync());
-    }
-
     [Fact]
-    public async Task ImportsReorderedAndOmittedColumnsAndRejectsAmbiguousHeaders()
+    public async Task ImportsWorkbookWithReorderedAndOmittedColumns()
     {
         var page = await LoginAndOpenImport();
         var upload = page.Locator("#supExcelFile");
@@ -137,25 +111,6 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         Assert.Collection(saved,
             first => Assert.Equal(("A01", "5", null, null, "4"), (first.Sku, first.Warehouse, first.Aisle, first.Bin, first.Level)),
             second => Assert.Equal(("B02", null, null, null, "2"), (second.Sku, second.Warehouse, second.Aisle, second.Bin, second.Level)));
-
-        await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
-        overrides["D1"] = "SKU";
-        await upload.SetInputFilesAsync(new FilePayload
-        {
-            Name = "duplicado.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            Buffer = Workbook("A01", "B02", overrides: overrides)
-        });
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("está repetido");
-        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true })).ToBeDisabledAsync();
-
-        overrides["A1"] = "";
-        overrides["D1"] = "";
-        await upload.SetInputFilesAsync(new FilePayload
-        {
-            Name = "solo-sku.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            Buffer = Workbook("A01", "B02", overrides: overrides)
-        });
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("SKU y al menos una columna de ubicación");
     }
 
     [Theory]
@@ -239,7 +194,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         Console.WriteLine($"Importación de 10000 productos: {elapsed.Elapsed.TotalSeconds:F2} segundos.");
     }
 
-    private byte[] LargeWorkbook(int count = 10000)
+    private byte[] LargeWorkbook()
     {
         using var output = new MemoryStream();
         using (var template = File.OpenRead(Path.Combine(root, "wwwroot", "supervisor", "Plantilla-ubicaciones.xlsx")))
@@ -257,7 +212,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
                     new XElement(ns + "is", new XElement(ns + "t", value)));
             sheetData.Add(new XElement(ns + "row", new XAttribute("r", 1),
                 Cell(ns, "A1", "SKU"), Cell(ns, "B1", "Almacén")));
-            for (var i = 1; i <= count; i++)
+            for (var i = 1; i <= 10000; i++)
             {
                 var row = i + 1;
                 sheetData.Add(new XElement(ns + "row", new XAttribute("r", row),
@@ -268,23 +223,6 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
             xml.Save(target);
         }
         return output.ToArray();
-    }
-
-    [Fact]
-    public async Task ExplainsEmptyAndOversizedImportsSeparately()
-    {
-        var page = await LoginAndOpenImport();
-        await page.GetByText("O pegar filas desde Excel").ClickAsync();
-        var paste = page.Locator("#supExcelPaste");
-        await paste.FillAsync("SKU\tAlmacén");
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("No se encontraron productos");
-        await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
-        {
-            Name = "10001-productos.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            Buffer = LargeWorkbook(10001)
-        });
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("contiene 10001 filas de datos");
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("máximo es 10000");
     }
 
     [Fact]
@@ -500,8 +438,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         return page;
     }
 
-    private byte[] Workbook(string firstSku, string secondSku, string? warehouseHeader = null, string? aisleHeader = null,
-        Dictionary<string, string>? overrides = null)
+    private byte[] Workbook(string firstSku, string secondSku, Dictionary<string, string>? overrides = null)
     {
         using var stream = new MemoryStream(File.ReadAllBytes(Path.Combine(root, "wwwroot", "supervisor", "Plantilla-ubicaciones.xlsx")));
         // MemoryStream(byte[]) is not expandable, so copy it before updating the ZIP.
@@ -516,19 +453,6 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
             var cells = xml.Descendants(ns + "c").ToDictionary(cell => (string)cell.Attribute("r")!, cell => cell.Descendants(ns + "t").Single());
             cells["A2"].Value = firstSku;
             cells["A3"].Value = secondSku;
-            if (warehouseHeader is not null && aisleHeader is not null)
-            {
-                cells["A1"].Value = " s K u ";
-                cells["B1"].Value = warehouseHeader;
-                cells["C1"].Value = aisleHeader;
-                cells["D1"].Value = " Ca SiLLa ";
-                cells["E1"].Value = " NiVEL ";
-                foreach (var (reference, value) in new[]
-                {
-                    ("B2", " 1 "), ("C2", " a "), ("D2", " 4 "), ("E2", " 2 "),
-                    ("B3", " 2 "), ("C3", " b "), ("D3", " 12 "), ("E3", " 1 ")
-                }) cells[reference].Value = value;
-            }
             if (overrides is not null)
                 foreach (var (reference, value) in overrides) cells[reference].Value = value;
             entry.Delete();
