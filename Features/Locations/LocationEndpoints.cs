@@ -150,9 +150,10 @@ internal static class LocationEndpoints
             current.TryGetValue(sku, out var before);
             var after = MakeValues(input?.Warehouse, input?.Aisle, input?.Bin, input?.Level, out var error, request.FromExcel);
             if (request.FromExcel && after is not null) after = Merge(after, before);
-            if (sku.Length == 0 || !canonical.Contains(sku)) error = "SKU desconocido.";
+            var unknownSku = sku.Length == 0 || !canonical.Contains(sku);
+            if (unknownSku) error = "SKU desconocido.";
             else if (!seen.Add(sku)) error = "SKU duplicado en la solicitud.";
-            return new LocationPreviewRow(sku, Values(before), after, error, error is null && !Equal(before, after), before is null ? null : Convert.ToBase64String(before.Version));
+            return new LocationPreviewRow(sku, Values(before), after, error, error is null && !Equal(before, after), before is null ? null : Convert.ToBase64String(before.Version), unknownSku ? "unknown_sku" : null);
         }).ToArray();
         return Results.Ok(new { rows });
     }
@@ -328,7 +329,7 @@ internal static class LocationEndpoints
     internal sealed record LocationBatchRequest(List<LocationInput?>? Rows, bool FromExcel = false);
     internal sealed record LocationInput(string? Sku, string? Aisle, string? Bin, string? Level, string? ExpectedVersion = null, long? ExpectedDeletionId = null, string? Warehouse = null, long? UndoChangeId = null);
     internal sealed record LocationValues(string? Warehouse, string? Aisle, string? Bin, string? Level);
-    internal sealed record LocationPreviewRow(string Sku, LocationValues? Before, LocationValues? After, string? Error, bool Changed, string? ExpectedVersion);
+    internal sealed record LocationPreviewRow(string Sku, LocationValues? Before, LocationValues? After, string? Error, bool Changed, string? ExpectedVersion, string? ErrorCode);
     internal sealed record LocationRow(string Sku, string Description, string? Warehouse, string? Aisle, string? Bin, string? Level, string? Version);
     internal sealed record LocationHistoryRow(long Id, string Sku, string ChangedBy, DateTime ChangedAtUtc, LocationValues? Before, LocationValues? After)
     {

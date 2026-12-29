@@ -468,7 +468,7 @@ export function LocationEditDialog({
   );
 }
 
-type PreviewRow = { sku: string; after?: Location | null; expectedVersion?: string; changed: boolean; error?: string };
+type PreviewRow = { sku: string; after?: Location | null; expectedVersion?: string; changed: boolean; error?: string; errorCode?: string };
 
 export function ExcelImportDialog({
   open,
@@ -497,6 +497,7 @@ export function ExcelImportDialog({
   const [feedback, setFeedback] = useState('');
   const [feedbackIsError, setFeedbackIsError] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [unknownSkus, setUnknownSkus] = useState<string[]>([]);
   const [validating, setValidating] = useState(false);
   const pendingAction = useRef<'save' | null>(null);
   const pendingPreview = useRef<(() => void) | null>(null);
@@ -511,6 +512,7 @@ export function ExcelImportDialog({
     setFeedbackIsError(false);
     setValidating(false);
     setErrors([]);
+    setUnknownSkus([]);
     pendingAction.current = null;
     pendingPreview.current = null;
     if (fileRef.current) fileRef.current.value = '';
@@ -532,6 +534,7 @@ export function ExcelImportDialog({
     requestRef.current = controller;
     setRows([]);
     setErrors([]);
+    setUnknownSkus([]);
     pendingPreview.current = null;
     setFeedbackIsError(false);
     setFeedback('Revisando el archivo y sus productos…');
@@ -552,7 +555,9 @@ export function ExcelImportDialog({
       if (!response.ok) throw new Error('No se pudieron validar los SKU. Vuelve a intentar.');
       const { rows: result }: { rows: PreviewRow[] } = await response.json();
       if (controller.signal.aborted) return;
-      const invalid = result.filter(row => row.error);
+      const missing = result.filter(row => row.errorCode === 'unknown_sku');
+      const invalid = result.filter(row => row.error && row.errorCode !== 'unknown_sku');
+      setUnknownSkus([...new Map(missing.map(row => [row.sku.toUpperCase(), row.sku])).values()]);
       if (invalid.length) {
         setErrors(invalid.map(row => `SKU ${row.sku} — ${row.error}`));
         setFeedbackIsError(true);
@@ -560,13 +565,13 @@ export function ExcelImportDialog({
         return;
       }
       const changes = result
-        .filter(row => row.changed)
+        .filter(row => !row.error && row.changed)
         .map(row => ({ sku: row.sku, ...row.after, expectedVersion: row.expectedVersion ?? null }));
       setRows(changes);
       setFeedback(
         changes.length
           ? `${changes.length} ${changes.length === 1 ? 'ubicación se actualizará' : 'ubicaciones se actualizarán'}.`
-          : 'El archivo no contiene cambios.'
+          : missing.length === result.length ? 'Ningún SKU del archivo se encuentra en el catálogo.' : 'El archivo no contiene cambios.'
       );
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -683,7 +688,7 @@ export function ExcelImportDialog({
                 if (fileRef.current) fileRef.current.value = '';
                 const entries = event.target.value.split(/\r?\n/).map(line => line.split('\t'));
                 if (event.target.value.trim()) void prepare(() => entries, false);
-                else { requestRef.current?.abort(); setValidating(false); setRows([]); setErrors([]); setFeedback(''); }
+                else { requestRef.current?.abort(); setValidating(false); setRows([]); setErrors([]); setUnknownSkus([]); setFeedback(''); }
               }}
             />
           </div>
@@ -697,6 +702,15 @@ export function ExcelImportDialog({
               </svg>
             )}
             <span>{feedback}</span>
+          </div>
+        )}
+        {!!unknownSkus.length && (
+          <div className="sup-import-warning" role="status">
+            <strong>{unknownSkus.length === 1 ? '1 SKU no encontrado' : `${unknownSkus.length} SKU no encontrados`}</strong>
+            <span>Se omitirán al importar. Revisa los códigos en Saint.</span>
+            <ul aria-label="SKU no encontrados">
+              {unknownSkus.map(sku => <li key={sku}>{sku}</li>)}
+            </ul>
           </div>
         )}
         {!!errors.length && (

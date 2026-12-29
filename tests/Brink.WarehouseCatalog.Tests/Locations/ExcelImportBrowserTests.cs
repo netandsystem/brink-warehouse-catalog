@@ -308,7 +308,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
         await page.GetByText("O pegar filas desde Excel").ClickAsync();
         await page.Locator("#supExcelPaste").FillAsync("A01");
-        await Expect(page.GetByText("Fila 1: indica un SKU y completa al menos un campo de ubicación.")).ToBeVisibleAsync();
+        await Expect(page.GetByText("SKU A01 — Indica al menos un campo de ubicación.")).ToBeVisibleAsync();
         await Expect(import).ToBeDisabledAsync();
 
         await page.Locator("#supExcelPaste").FillAsync("A01\t\t\t7");
@@ -331,7 +331,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
     }
 
     [Fact]
-    public async Task PreservesInternalSkuSpacesAndRejectsTheWholeWorkbookWhenTheSkuIsUnknown()
+    public async Task WarnsAboutUnknownSkuAndImportsValidProducts()
     {
         var page = await LoginAndOpenImport();
         var applyRequests = 0;
@@ -340,13 +340,14 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
         {
             Name = "ubicaciones-invalidas.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            Buffer = Workbook("A01", " B0 2 ")
+            Buffer = Workbook("A01", " B0 2 ", overrides: new Dictionary<string, string> { ["B3"] = "", ["C3"] = "", ["D3"] = "", ["E3"] = "" })
         });
         var payload = await (await preview).JsonAsync();
         Assert.Contains(payload!.Value.GetProperty("rows").EnumerateArray(), row =>
             row.GetProperty("sku").GetString() == "B0 2" && row.GetProperty("error").GetString() == "SKU desconocido.");
-        await Expect(page.GetByText("Corrige las filas indicadas y vuelve a cargarlas.")).ToBeVisibleAsync();
-        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true })).ToBeDisabledAsync();
+        await Expect(page.GetByText("1 SKU no encontrado")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.List, new() { Name = "SKU no encontrados" })).ToContainTextAsync("B0 2");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true })).ToBeEnabledAsync();
 
         // The API must also reject the complete batch if a client bypasses the disabled button.
         var apiResult = await page.EvaluateAsync<int>(@"async () => {
@@ -365,6 +366,36 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await using var db = new WarehouseDb(fixture.LocationOptions);
         Assert.Empty(await db.Locations.AsNoTracking().ToArrayAsync());
         Assert.Empty(await db.LocationChanges.AsNoTracking().ToArrayAsync());
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("Ubicación guardada.", new() { Exact = true })).ToBeVisibleAsync();
+        var saved = await db.Locations.AsNoTracking().SingleAsync();
+        Assert.Equal("A01", saved.Sku);
+        Assert.Equal(("1", "A", "4", "2"), (saved.Warehouse, saved.Aisle, saved.Bin, saved.Level));
+        Assert.Equal(1, await db.LocationChanges.CountAsync());
+    }
+
+    [Fact]
+    public async Task AllUnknownSkusAreListedAndCannotBeImported()
+    {
+        var page = await LoginAndOpenImport();
+        await page.Locator("#supExcelFile").SetInputFilesAsync(new FilePayload
+        {
+            Name = "desconocidos.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Buffer = Workbook("ZZ1", "ZZ2")
+        });
+        await Expect(page.GetByText("2 SKU no encontrados")).ToBeVisibleAsync();
+        var warning = page.GetByRole(AriaRole.List, new() { Name = "SKU no encontrados" });
+        await Expect(warning).ToContainTextAsync("ZZ1");
+        await Expect(warning).ToContainTextAsync("ZZ2");
+        await Expect(page.GetByText("Ningún SKU del archivo se encuentra en el catálogo.")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true })).ToBeDisabledAsync();
+        await page.GetByText("O pegar filas desde Excel").ClickAsync();
+        await page.Locator("#supExcelPaste").FillAsync("SKU\tAlmacén\nZZ1\t1\nzz1\t1\nA01\t1");
+        await Expect(page.GetByText("1 SKU no encontrado")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Importar", Exact = true })).ToBeEnabledAsync();
+        await using var db = new WarehouseDb(fixture.LocationOptions);
+        Assert.Empty(await db.Locations.AsNoTracking().ToArrayAsync());
     }
 
     [Theory]
@@ -399,7 +430,7 @@ public sealed class ExcelImportBrowserTests(SqlServerFixture fixture) : IAsyncLi
         await page.GetByRole(AriaRole.Button, new() { Name = "Importar Excel" }).ClickAsync();
         await page.GetByText("O pegar filas desde Excel").ClickAsync();
         await page.Locator("#supExcelPaste").FillAsync("A01");
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("completa al menos un campo de ubicación");
+        await Expect(page.GetByText("SKU A01 — Indica al menos un campo de ubicación.")).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Alert)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-error"));
     }
 

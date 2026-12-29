@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { fields, locationOptions, type Location, type LocationInput } from '@/lib/location';
+import { fields, type Location, type LocationInput } from '@/lib/location';
 import { readLocationWorkbook } from './workbook';
 import type { Save } from './editor';
 
@@ -27,7 +27,6 @@ export function parseLocationRows(entries: string[][], requireHeader: boolean): 
     cells[hasHeader ? (columns.get(key) ?? -1) : fallback] ?? '';
   if (!rows.length) throw new Error('No se encontraron productos. Agrega al menos una fila de datos debajo de los encabezados.');
   if (rows.length > 10000) throw new Error(`El archivo contiene ${rows.length} filas de datos. El máximo es 10000 por importación.`);
-  const seen = new Set<string>();
   return rows.map(({ cells, number }) => {
     const sku = cell(cells, 'sku', 0);
     const values = {
@@ -38,26 +37,20 @@ export function parseLocationRows(entries: string[][], requireHeader: boolean): 
     };
     if (hasHeader && cells.some((value, index) => value && !normalized[index]))
       throw new Error(`Fila ${number}: hay datos en una columna sin encabezado.`);
-    const filled = Object.values(values).filter(Boolean).length;
-    if (!sku || sku.length > 80 || (!hasHeader && cells.length > 5) || filled === 0)
-      throw new Error(`Fila ${number}: indica un SKU y completa al menos un campo de ubicación.`);
-    for (const [key,label] of fields) {
-      if (values[key] && !locationOptions[key].includes(values[key]))
-        throw new Error(`Fila ${number}: ${label.toLowerCase()} no está entre las opciones permitidas.`);
-    }
-    if (seen.has(sku.toUpperCase())) throw new Error(`Fila ${number}: el SKU ${sku} está repetido.`);
-    seen.add(sku.toUpperCase());
+    if (!sku || sku.length > 80 || (!hasHeader && cells.length > 5))
+      throw new Error(`Fila ${number}: indica un SKU válido y utiliza las columnas admitidas.`);
     return {sku,...values};
   });
 }
 
-type PreviewRow = { sku: string; after?: Location | null; expectedVersion?: string; changed: boolean; error?: string };
+type PreviewRow = { sku: string; after?: Location | null; expectedVersion?: string; changed: boolean; error?: string; errorCode?: string };
 export function ExcelImport({preview, save, saving}: {
   preview: (rows: LocationInput[], signal: AbortSignal) => Promise<Response>; save: Save; saving: boolean;
 }) {
   const [rows,setRows] = useState<LocationInput[]>([]);
   const [feedback,setFeedback] = useState('');
   const [errors,setErrors] = useState<string[]>([]);
+  const [unknownSkus,setUnknownSkus] = useState<string[]>([]);
   const request = useRef<AbortController>(null);
   const file = useRef<HTMLInputElement>(null);
   const paste = useRef<HTMLTextAreaElement>(null);
@@ -69,6 +62,7 @@ export function ExcelImport({preview, save, saving}: {
     request.current = controller;
     setRows([]);
     setErrors([]);
+    setUnknownSkus([]);
     setFeedback('Validando filas…');
     try {
       const entries = await read();
@@ -77,15 +71,17 @@ export function ExcelImport({preview, save, saving}: {
       if (!response.ok) throw new Error('No se pudieron validar los SKU. Vuelve a intentar.');
       const {rows: result}: {rows: PreviewRow[]} = await response.json();
       if (controller.signal.aborted) return;
-      const invalid = result.filter(row => row.error);
+      const missing = result.filter(row => row.errorCode === 'unknown_sku');
+      const invalid = result.filter(row => row.error && row.errorCode !== 'unknown_sku');
+      setUnknownSkus([...new Map(missing.map(row => [row.sku.toUpperCase(), row.sku])).values()]);
       if (invalid.length) {
         setErrors(invalid.map(row => `SKU ${row.sku} — ${row.error}`));
         setFeedback('Corrige las filas indicadas y vuelve a cargarlas.');
         return;
       }
-      const changes = result.filter(row => row.changed).map(row => ({sku:row.sku,...row.after,expectedVersion:row.expectedVersion ?? null}));
+      const changes = result.filter(row => !row.error && row.changed).map(row => ({sku:row.sku,...row.after,expectedVersion:row.expectedVersion ?? null}));
       setRows(changes);
-      setFeedback(changes.length ? `${changes.length} ${changes.length === 1 ? 'ubicación se actualizará' : 'ubicaciones se actualizarán'}.` : 'El archivo no contiene cambios.');
+      setFeedback(changes.length ? `${changes.length} ${changes.length === 1 ? 'ubicación se actualizará' : 'ubicaciones se actualizarán'}.` : missing.length === result.length ? 'Ningún SKU del archivo se encuentra en el catálogo.' : 'El archivo no contiene cambios.');
     } catch (error) {
       if (!controller.signal.aborted) setFeedback(error instanceof Error ? error.message : 'No se pudo leer la hoja.');
     }
@@ -109,6 +105,11 @@ export function ExcelImport({preview, save, saving}: {
         void prepare(() => entries,false);
       }} /></details>
     <p role="status">{feedback}</p>
+    {!!unknownSkus.length && <div className="excel-warning" role="status">
+      <strong>{unknownSkus.length === 1 ? '1 SKU no encontrado' : `${unknownSkus.length} SKU no encontrados`}</strong>
+      <p>Se omitirán al importar. Revisa los códigos en Saint.</p>
+      <ul aria-label="SKU no encontrados">{unknownSkus.map(sku => <li key={sku}>{sku}</li>)}</ul>
+    </div>}
     {!!errors.length && <ul className="excel-errors">{errors.map((error,index) => <li key={index}>{error}</li>)}</ul>}
     <Button className="primary" disabled={saving || !rows.length} onClick={async () => {setFeedback('Guardando…');setFeedback(await save(rows) ?? '');}}>Importar</Button>
   </>;
