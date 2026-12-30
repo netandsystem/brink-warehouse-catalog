@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Data.SqlClient;
 
 namespace Brink.WarehouseCatalog;
 
@@ -90,8 +89,6 @@ internal static class SupervisorEndpoints
                 idleTimeoutMinutes = request.RememberDevice ? (int?)null : (int)SupervisorSessionPolicy.IdleTimeout.TotalMinutes
             });
         }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
-        catch (SqlException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
         catch (InvalidOperationException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
     }
 

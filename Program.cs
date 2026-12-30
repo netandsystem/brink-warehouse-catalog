@@ -81,6 +81,7 @@ if (isSupervisorCommand)
     Environment.ExitCode = await SupervisorAdmin.RunAsync(app.Services, args[1..]);
     return;
 }
+app.UseMiddleware<ApiExceptionMiddleware>();
 app.Use(async (context, next) =>
 {
     var remote = context.Connection.RemoteIpAddress;
@@ -142,7 +143,7 @@ SupervisorEndpoints.MapSupervisorAccess(app);
 app.MapLocationEndpoints();
 
 app.MapGet("/api/catalog", async (string? q, int? page, SaintCatalog catalog, Locations locations, HttpContext context,
-    ILogger<Program> logger, CancellationToken cancellationToken) =>
+    CancellationToken cancellationToken) =>
 {
     context.Response.Headers.CacheControl = "no-store";
     q = q?.Trim() ?? "";
@@ -150,23 +151,14 @@ app.MapGet("/api/catalog", async (string? q, int? page, SaintCatalog catalog, Lo
     if (q.Length > 80 || pageNumber is < 1 or > 10000)
         return Results.BadRequest();
 
-    try
-    {
-        var result = await catalog.SearchAsync(q, pageNumber, cancellationToken);
-        return Results.Ok(warehouseConfigured
-            ? await locations.EnrichAsync(result, cancellationToken)
-            : result with { LocationsAvailable = false });
-    }
-    catch (SqlException ex)
-    {
-        logger.LogError(ex, "No se pudo consultar el catalogo de Saint.");
-        SentrySdk.CaptureException(ex);
-        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-    }
+    var result = await catalog.SearchAsync(q, pageNumber, cancellationToken);
+    return Results.Ok(warehouseConfigured
+        ? await locations.EnrichAsync(result, cancellationToken)
+        : result with { LocationsAvailable = false });
 });
 
 app.MapGet("/api/catalog/{sku}/movements", async (string sku, string? from, string? to, string? op, int? page,
-    SaintCatalog catalog, HttpContext context, ILogger<Program> logger, CancellationToken cancellationToken) =>
+    SaintCatalog catalog, HttpContext context, CancellationToken cancellationToken) =>
 {
     context.Response.Headers.CacheControl = "no-store";
     sku = sku.Trim();
@@ -176,17 +168,8 @@ app.MapGet("/api/catalog/{sku}/movements", async (string sku, string? from, stri
     if (!SaintCatalog.TryParseMovementFilters(from, to, op, out var fromDate, out var toDateExclusive, out var operations, out var error))
         return Results.BadRequest(new { error });
 
-    try
-    {
-        var result = await catalog.GetMovementsAsync(sku, fromDate, toDateExclusive, operations, pageNumber, cancellationToken);
-        return Results.Ok(result);
-    }
-    catch (SqlException ex)
-    {
-        logger.LogError(ex, "No se pudieron consultar los movimientos de inventario en Saint para {Sku}.", sku);
-        SentrySdk.CaptureException(ex);
-        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-    }
+    var result = await catalog.GetMovementsAsync(sku, fromDate, toDateExclusive, operations, pageNumber, cancellationToken);
+    return Results.Ok(result);
 });
 
 app.MapGet("/api/catalog-settings", (HttpContext context) =>

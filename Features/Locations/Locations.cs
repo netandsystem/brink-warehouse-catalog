@@ -80,7 +80,7 @@ internal sealed class Locations(WarehouseDb db, ILogger<Locations> logger)
                 }).ToArray()
             };
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ApiExceptionClassifier.IsClientCancellation(ex, cancellationToken))
         {
             logger.LogWarning("No se pudieron consultar ubicaciones locales del catálogo.");
             return page with { LocationsAvailable = false };

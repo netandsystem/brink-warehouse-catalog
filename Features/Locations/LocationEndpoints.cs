@@ -23,15 +23,11 @@ internal static class LocationEndpoints
         var query = (q ?? "").Trim();
         var pageNumber = page ?? 1;
         if (query.Length > 80 || pageNumber is < 1 or > 10000) return Results.BadRequest();
-        try
-        {
-            var saintPage = await catalog.SearchAsync(query, pageNumber, cancellationToken);
-            var enriched = await locations.EnrichAsync(saintPage, cancellationToken);
-            var rows = enriched.Products.Where(x => missing != true || x.Location is null).Select(x => new LocationRow(x.Sku,
-                x.Description, x.Location?.Warehouse, x.Location?.Aisle, x.Location?.Bin, x.Location?.Level, x.Location?.Version)).ToArray();
-            return Results.Ok(new { rows, page = pageNumber, hasMore = saintPage.HasMore, locationsAvailable = enriched.LocationsAvailable });
-        }
-        catch (SqlException) { return Results.StatusCode(503); }
+        var saintPage = await catalog.SearchAsync(query, pageNumber, cancellationToken);
+        var enriched = await locations.EnrichAsync(saintPage, cancellationToken);
+        var rows = enriched.Products.Where(x => missing != true || x.Location is null).Select(x => new LocationRow(x.Sku,
+            x.Description, x.Location?.Warehouse, x.Location?.Aisle, x.Location?.Bin, x.Location?.Level, x.Location?.Version)).ToArray();
+        return Results.Ok(new { rows, page = pageNumber, hasMore = saintPage.HasMore, locationsAvailable = enriched.LocationsAvailable });
     }
 
     private const int HistoryPageSize = 100;
@@ -45,31 +41,27 @@ internal static class LocationEndpoints
         if (pageNumber is < 1 or > 10000 || skuPrefix.Length > 80) return Results.BadRequest();
         if (!TryParseHistoryRange(from, to, out var fromUtc, out var toUtc, out var rangeError))
             return Results.BadRequest(new { error = rangeError });
-        try
+        IQueryable<LocationChange> query = db.LocationChanges.AsNoTracking();
+        if (skuPrefix.Length > 0)
         {
-            IQueryable<LocationChange> query = db.LocationChanges.AsNoTracking();
-            if (skuPrefix.Length > 0)
-            {
-                var pattern = EscapeLike(skuPrefix) + "%";
-                query = query.Where(x => EF.Functions.Like(x.Sku, pattern, "~"));
-            }
-            if (fromUtc.HasValue) query = query.Where(x => x.ChangedAtUtc >= fromUtc.Value);
-            if (toUtc.HasValue) query = query.Where(x => x.ChangedAtUtc < toUtc.Value);
-
-            var rows = await query
-                .OrderByDescending(x => x.ChangedAtUtc)
-                .ThenByDescending(x => x.Id)
-                .Skip((pageNumber - 1) * HistoryPageSize)
-                .Take(HistoryPageSize + 1)
-                .Select(x => new LocationHistoryRow(x.Id, x.Sku, x.ChangedBy, x.ChangedAtUtc,
-                    ValuesOrNull(x.BeforeWarehouse, x.BeforeAisle, x.BeforeBin, x.BeforeLevel),
-                    ValuesOrNull(x.AfterWarehouse, x.AfterAisle, x.AfterBin, x.AfterLevel)))
-                .ToArrayAsync(cancellationToken);
-            var hasMore = rows.Length > HistoryPageSize;
-            if (hasMore) rows = rows[..HistoryPageSize];
-            return Results.Ok(new { rows, page = pageNumber, hasMore });
+            var pattern = EscapeLike(skuPrefix) + "%";
+            query = query.Where(x => EF.Functions.Like(x.Sku, pattern, "~"));
         }
-        catch (SqlException) { return Results.StatusCode(503); }
+        if (fromUtc.HasValue) query = query.Where(x => x.ChangedAtUtc >= fromUtc.Value);
+        if (toUtc.HasValue) query = query.Where(x => x.ChangedAtUtc < toUtc.Value);
+
+        var rows = await query
+            .OrderByDescending(x => x.ChangedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .Skip((pageNumber - 1) * HistoryPageSize)
+            .Take(HistoryPageSize + 1)
+            .Select(x => new LocationHistoryRow(x.Id, x.Sku, x.ChangedBy, x.ChangedAtUtc,
+                ValuesOrNull(x.BeforeWarehouse, x.BeforeAisle, x.BeforeBin, x.BeforeLevel),
+                ValuesOrNull(x.AfterWarehouse, x.AfterAisle, x.AfterBin, x.AfterLevel)))
+            .ToArrayAsync(cancellationToken);
+        var hasMore = rows.Length > HistoryPageSize;
+        if (hasMore) rows = rows[..HistoryPageSize];
+        return Results.Ok(new { rows, page = pageNumber, hasMore });
     }
 
     internal static bool TryParseHistoryRange(string? from, string? to, out DateTime? fromUtc, out DateTime? toUtc, out string? error)
@@ -131,16 +123,10 @@ internal static class LocationEndpoints
         if (!await ValidateCsrf(context, antiforgery)) return Results.BadRequest();
         if (db is null) return Results.StatusCode(503);
         if (request.Rows is null || request.Rows.Count is 0 or > 10000) return Results.BadRequest(new { error = "rows debe contener de 1 a 10000 registros." });
-        HashSet<string> canonical;
-        Dictionary<string, ProductLocation> current;
-        try
-        {
-            canonical = await catalog.FindCanonicalSkusAsync(SubmittedSkus(request), cancellationToken);
-            var skus = canonical.ToArray();
-            current = await db.Locations.AsNoTracking().Where(x => skus.Contains(x.Sku))
-                .ToDictionaryAsync(x => x.Sku, StringComparer.OrdinalIgnoreCase, cancellationToken);
-        }
-        catch (SqlException) { return Results.StatusCode(503); }
+        var canonical = await catalog.FindCanonicalSkusAsync(SubmittedSkus(request), cancellationToken);
+        var skus = canonical.ToArray();
+        var current = await db.Locations.AsNoTracking().Where(x => skus.Contains(x.Sku))
+            .ToDictionaryAsync(x => x.Sku, StringComparer.OrdinalIgnoreCase, cancellationToken);
         var canonicalBySku = canonical.ToDictionary(sku => sku, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rows = request.Rows.Select(input =>
@@ -164,9 +150,7 @@ internal static class LocationEndpoints
         if (!await ValidateCsrf(context, antiforgery)) return Results.BadRequest();
         if (db is null) return Results.StatusCode(503);
         if (request.Rows is null || request.Rows.Count is 0 or > 10000) return Results.BadRequest(new { error = "rows debe contener de 1 a 10000 registros." });
-        HashSet<string> canonical;
-        try { canonical = await catalog.FindCanonicalSkusAsync(SubmittedSkus(request), cancellationToken); }
-        catch (SqlException) { return Results.StatusCode(503); }
+        var canonical = await catalog.FindCanonicalSkusAsync(SubmittedSkus(request), cancellationToken);
         var canonicalBySku = canonical.ToDictionary(sku => sku, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var parsed = new List<(LocationInput Row, LocationValues? Values, byte[]? Version)>();
@@ -268,8 +252,6 @@ internal static class LocationEndpoints
         }
         catch (DbUpdateConcurrencyException) { return Results.Conflict(new { error = "La ubicación cambió desde la vista previa." }); }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { return Results.Conflict(new { error = "La ubicación cambió desde la vista previa." }); }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException) { return Results.StatusCode(503); }
-        catch (SqlException) { return Results.StatusCode(503); }
     }
 
     private static string[] SubmittedSkus(LocationBatchRequest request) => request.Rows!
